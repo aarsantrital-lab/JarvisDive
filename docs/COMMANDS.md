@@ -101,3 +101,14 @@ Put `name:` and `city:` in `config/settings.yaml` for greetings and weather.
 ## The island
 Rest the pointer on the notch to open it: timers (pause, +1 minute, cancel), stopwatch, pomodoro, music (previous, play, next) and
 Mic, Today, Settings and Type buttons. It stays click-through until it opens.
+
+## Handy
+- check my internet / am i online: says whether Wi-Fi, DNS or the speech server is the problem
+- copy that answer
+- move this to the other screen
+- mute / unmute, max volume, half volume, brightness all the way down
+- open my latest download (programs are only shown, never run)
+- what day is 5 march / what's tomorrow's date
+- copy everything, duplicate this tab, go to the address bar, find in page, delete the last word
+- reset zoom, open the run dialog, read my screen, what did i do today
+- show the island / restart jarvis
