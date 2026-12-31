@@ -1,0 +1,222 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>JTEST chess</title>
+<!-- Local test board: click a piece, then its destination. You are at the bottom (white); the page answers
+     with a random legal move after 600 ms. Add ?black to play black with the board flipped. -->
+<style>
+  body { margin: 0; padding: 24px; background: #312e2b; color: #ddd; font: 15px "Segoe UI", sans-serif; display: flex; gap: 28px; }
+  #board { position: relative; width: 640px; height: 640px; flex: none; user-select: none; cursor: pointer; }
+  .sq, .piece { position: absolute; width: 80px; height: 80px; }
+  .light { background: #ebecd0; color: #739552; }
+  .dark { background: #739552; color: #ebecd0; }
+  .light.mark { background: #f5f682; }
+  .dark.mark { background: #b9ca43; }
+  .rank, .file { position: absolute; font-weight: 700; font-size: 13px; }
+  .rank { top: 3px; left: 4px; }
+  .file { bottom: 1px; right: 5px; }
+  .hint::after { content: ""; position: absolute; left: 27px; top: 27px; width: 26px; height: 26px; border-radius: 50%; background: rgba(0, 0, 0, .16); }
+  .hint.take::after { left: 0; top: 0; width: 66px; height: 66px; background: none; border: 7px solid rgba(0, 0, 0, .16); }
+  .piece { left: 0; top: 0; transition: transform .15s ease; pointer-events: none; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  button { font: inherit; padding: 6px 14px; }
+</style>
+<div id="board"></div>
+<div>
+  <h1>Play vs computer (local test)</h1>
+  <p id="status"></p>
+  <button onclick="location.reload()">New game</button>
+</div>
+<script>
+const SHAPES = {
+  p: '<circle cx="22.5" cy="13" r="5.8"/><path d="M17.5 19h10c3 4 4 9 4 13h3.5v7H10v-7h3.5c0-4 1-9 4-13z"/>',
+  r: '<path d="M11 8h5v4h4V8h5v4h4V8h5v10l-4 3v10l4 4v4H11v-4l4-4V21l-4-3z"/>',
+  n: '<path d="M13 39v-4c0-8 8-10 10-16-3 2-7 5-11 4l-4-5 9-10 1-5 5 4c9 1 13 10 13 19v17z"/>',
+  b: '<circle cx="22.5" cy="7" r="3"/><path d="M22.5 10c6 5 11 10 9 17l-2 3 3 5v4H12.5v-4l3-5-2-3c-2-7 3-12 9-17z"/>',
+  q: '<path d="M7 13l7 13 1-17 5 16 2.5-19 2.5 19 5-16 1 17 7-13-5 20v6H12v-6z"/>',
+  k: '<path d="M20.5 3h4v4h4v4h-4v5c4-4 13-3 13 5 0 5-4 8-5 11v7h-20v-7c-1-3-5-6-5-11 0-8 9-9 13-5v-5h-4V7h4z"/>'
+};
+const flipped = location.search.includes("black");
+const human = flipped ? "b" : "w";
+const boardEl = document.getElementById("board");
+const FILES = "abcdefgh";
+const colorOf = p => p ? (p === p.toUpperCase() ? "w" : "b") : "";
+const name = i => FILES[i % 8] + (Math.floor(i / 8) + 1);
+
+let state = {
+  board: ("RNBQKBNR" + "P".repeat(8) + ".".repeat(32) + "p".repeat(8) + "rnbqkbnr").split("").map(c => c === "." ? "" : c),
+  turn: "w", castle: "KQkq", ep: -1
+};
+let moves = [], selected = -1, pieces = [];
+
+function attacked(board, sq, by) {
+  const f = sq % 8, r = Math.floor(sq / 8);
+  const at = (df, dr) => (f + df < 0 || f + df > 7 || r + dr < 0 || r + dr > 7) ? null : board[(r + dr) * 8 + f + df];
+  const is = (p, kinds) => p && colorOf(p) === by && kinds.includes(p.toLowerCase());
+  const pawnRow = by === "w" ? -1 : 1;
+  if (is(at(-1, pawnRow), "p") || is(at(1, pawnRow), "p")) return true;
+  for (const [df, dr] of [[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]]) if (is(at(df, dr), "n")) return true;
+  for (const [df, dr] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]]) {
+    if (is(at(df, dr), "k")) return true;
+    for (let k = 1; k < 8; k++) {
+      const p = at(df * k, dr * k);
+      if (p === null) break;
+      if (p) { if (is(p, df && dr ? "bq" : "rq")) return true; break; }
+    }
+  }
+  return false;
+}
+
+function pseudo(s) {
+  const out = [], b = s.board, me = s.turn;
+  for (let from = 0; from < 64; from++) {
+    const p = b[from];
+    if (colorOf(p) !== me) continue;
+    const f = from % 8, r = Math.floor(from / 8), kind = p.toLowerCase();
+    const add = (to, extra) => out.push(Object.assign({ from, to }, extra));
+    if (kind === "p") {
+      const d = me === "w" ? 1 : -1, last = me === "w" ? 7 : 0, first = me === "w" ? 1 : 6;
+      const push = (to, extra) => add(to, Math.floor(to / 8) === last ? { promo: "q" } : extra);
+      const one = from + 8 * d;
+      if (one >= 0 && one < 64 && !b[one]) {
+        push(one);
+        if (r === first && !b[one + 8 * d]) add(one + 8 * d, { double: true });
+      }
+      for (const df of [-1, 1]) {
+        if (f + df < 0 || f + df > 7) continue;
+        const to = from + 8 * d + df;
+        if (b[to] && colorOf(b[to]) !== me) push(to);
+        else if (to === s.ep) add(to, { ep: true });
+      }
+      continue;
+    }
+    const steps = { n: [[1,2],[2,1],[-1,2],[-2,1],[1,-2],[2,-1],[-1,-2],[-2,-1]], b: [[1,1],[1,-1],[-1,1],[-1,-1]],
+                    r: [[1,0],[-1,0],[0,1],[0,-1]] };
+    const dirs = kind === "q" || kind === "k" ? steps.b.concat(steps.r) : steps[kind];
+    const slide = "brq".includes(kind);
+    for (const [df, dr] of dirs) {
+      for (let k = 1; k < 8; k++) {
+        const x = f + df * k, y = r + dr * k;
+        if (x < 0 || x > 7 || y < 0 || y > 7) break;
+        const to = y * 8 + x;
+        if (colorOf(b[to]) === me) break;
+        add(to);
+        if (b[to] || !slide) break;
+      }
+    }
+    if (kind === "k") {
+      const home = me === "w" ? 0 : 56, them = me === "w" ? "b" : "w";
+      if (from !== home + 4 || attacked(b, from, them)) continue;
+      const may = c => s.castle.includes(me === "w" ? c : c.toLowerCase());
+      const rook = me === "w" ? "R" : "r";
+      if (may("K") && b[home + 7] === rook && !b[home + 5] && !b[home + 6] && !attacked(b, home + 5, them))
+        add(home + 6, { castle: [home + 7, home + 5] });
+      if (may("Q") && b[home] === rook && !b[home + 1] && !b[home + 2] && !b[home + 3] && !attacked(b, home + 3, them))
+        add(home + 2, { castle: [home, home + 3] });
+    }
+  }
+  return out;
+}
+
+function apply(s, m) {
+  const b = s.board.slice(), p = b[m.from], me = s.turn;
+  b[m.to] = m.promo ? (me === "w" ? "Q" : "q") : p;
+  b[m.from] = "";
+  if (m.ep) b[m.to - (me === "w" ? 8 : -8)] = "";
+  if (m.castle) { b[m.castle[1]] = b[m.castle[0]]; b[m.castle[0]] = ""; }
+  let castle = s.castle;
+  for (const [sq, flags] of [[4, "KQ"], [60, "kq"], [0, "Q"], [7, "K"], [56, "q"], [63, "k"]])
+    if (m.from === sq || m.to === sq) for (const c of flags) castle = castle.replace(c, "");
+  return { board: b, turn: me === "w" ? "b" : "w", castle, ep: m.double ? (m.from + m.to) / 2 : -1 };
+}
+
+const inCheck = (s, side) => attacked(s.board, s.board.indexOf(side === "w" ? "K" : "k"), side === "w" ? "b" : "w");
+const legal = s => pseudo(s).filter(m => !inCheck(apply(s, m), s.turn));
+
+const cellOf = i => {
+  const f = i % 8, r = Math.floor(i / 8);
+  return flipped ? [7 - f, r] : [f, 7 - r];
+};
+const at = i => { const [x, y] = cellOf(i); return `translate(${x * 80}px, ${y * 80}px)`; };
+
+const squares = [];
+for (let i = 0; i < 64; i++) {
+  const el = document.createElement("div");
+  const [x, y] = cellOf(i);
+  el.style.left = x * 80 + "px";
+  el.style.top = y * 80 + "px";
+  if (x === 0) el.innerHTML += `<span class="rank">${Math.floor(i / 8) + 1}</span>`;
+  if (y === 7) el.innerHTML += `<span class="file">${FILES[i % 8]}</span>`;
+  boardEl.appendChild(el);
+  squares.push(el);
+}
+
+function pieceElement(p, i) {
+  const el = document.createElement("div");
+  const white = colorOf(p) === "w";
+  el.className = "piece";
+  el.innerHTML = `<svg width="80" height="80" viewBox="0 0 45 45"><g fill="${white ? "#f9f9f9" : "#565352"}" ` +
+    `stroke="${white ? "#3c3a38" : "#2b2a29"}" stroke-width="1.5" stroke-linejoin="round">${SHAPES[p.toLowerCase()]}</g></svg>`;
+  el.style.transform = at(i);
+  boardEl.appendChild(el);
+  return el;
+}
+state.board.forEach((p, i) => { if (p) pieces[i] = pieceElement(p, i); });
+
+function paint() {
+  const targets = selected < 0 ? [] : legal(state).filter(m => m.from === selected).map(m => m.to);
+  const last = moves.length ? moves[moves.length - 1] : null;
+  squares.forEach((el, i) => {
+    el.className = "sq " + ((i % 8 + Math.floor(i / 8)) % 2 ? "light" : "dark");
+    if (i === selected || (last && (i === last.from || i === last.to))) el.classList.add("mark");
+    if (targets.includes(i)) el.classList.add("hint");
+    if (targets.includes(i) && state.board[i]) el.classList.add("take");
+  });
+  document.title = ("JTEST chess " + moves.map(m => name(m.from) + name(m.to) + (m.promo || "")).join(" ")).trim();
+  const status = document.getElementById("status");
+  if (!legal(state).length)
+    status.textContent = inCheck(state, state.turn) ? (state.turn === "w" ? "Black" : "White") + " is victorious" : "Draw by stalemate";
+  else
+    status.textContent = state.turn === human ? "Your turn" : "Computer is thinking";
+}
+
+function play(m) {
+  const moving = pieces[m.from];
+  if (pieces[m.to]) pieces[m.to].remove();
+  pieces[m.to] = moving;
+  delete pieces[m.from];
+  moving.style.transform = at(m.to);
+  if (m.ep) { const v = m.to - (state.turn === "w" ? 8 : -8); pieces[v].remove(); delete pieces[v]; }
+  if (m.castle) {
+    const [a, b] = m.castle;
+    pieces[b] = pieces[a];
+    delete pieces[a];
+    pieces[b].style.transform = at(b);
+  }
+  state = apply(state, m);
+  if (m.promo) { moving.remove(); pieces[m.to] = pieceElement(state.board[m.to], m.to); }
+  moves.push(m);
+  selected = -1;
+  paint();
+  if (state.turn !== human) setTimeout(reply, 600);
+}
+
+function reply() {
+  const options = legal(state);
+  if (options.length) play(options[Math.floor(Math.random() * options.length)]);
+}
+
+boardEl.addEventListener("click", e => {
+  if (state.turn !== human) return;
+  const box = boardEl.getBoundingClientRect();
+  const x = Math.floor((e.clientX - box.left) / 80), y = Math.floor((e.clientY - box.top) / 80);
+  if (x < 0 || x > 7 || y < 0 || y > 7) return;
+  const i = flipped ? y * 8 + 7 - x : (7 - y) * 8 + x;
+  const move = legal(state).find(m => m.from === selected && m.to === i);
+  if (move) return play(move);
+  selected = colorOf(state.board[i]) === human && i !== selected ? i : -1;
+  paint();
+});
+
+paint();
+if (human === "b") setTimeout(reply, 600);
+</script>

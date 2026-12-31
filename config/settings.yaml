@@ -1,0 +1,52 @@
+hotkeys:
+  spotlight: ctrl+alt+space
+  panic: ctrl+alt+x
+  mute: ctrl+alt+m
+thresholds:
+  default: 0.85
+  margin: 0.2
+  consequential: 0.97
+  intents:
+    scroll: 0.7
+    open_app: 0.8
+    open_url: 0.8
+    search_web: 0.8
+    type_text: 0.8
+    press_key: 0.8
+    music_control: 0.8
+session_idle_seconds: 30
+duck_volume: 0.25
+deepgram_credit_usd: 200
+contacts: []
+aliases: {}
+routines: []
+apps:
+  chrome: Google Chrome
+  edge: Microsoft Edge
+  vs code: Visual Studio Code
+  calculator: Calculator
+sites:
+  youtube: https://www.youtube.com
+  instagram: https://www.instagram.com
+  gmail: https://mail.google.com
+  daraz: https://www.daraz.com.np
+  hamrobazaar: https://hamrobazaar.com
+  github: https://github.com
+  google: https://www.google.com
+  wikipedia: https://www.wikipedia.org
+  chatgpt: https://chatgpt.com
+  gemini: https://gemini.google.com
+  google drive: https://drive.google.com
+  google classroom: https://classroom.google.com
+  classroom: https://classroom.google.com
+  google docs: https://docs.google.com
+  google sheets: https://sheets.google.com
+  google translate: https://translate.google.com
+  google maps: https://maps.google.com
+  facebook: https://www.facebook.com
+  reddit: https://www.reddit.com
+  whatsapp web: https://web.whatsapp.com
+  netflix: https://www.netflix.com
+  excalidraw: https://excalidraw.com
+  khan academy: https://www.khanacademy.org
+  stack overflow: https://stackoverflow.com

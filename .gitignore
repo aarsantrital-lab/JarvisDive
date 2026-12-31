@@ -1,0 +1,14 @@
+.env
+config/profile.yaml
+.venv/
+data/
+memory.md
+soul.md
+jarvis-spec-sheet.md
+jarvis-package.zip
+STATUS.md
+PLAN.md
+DECISIONS.md
+_pkg/
+__pycache__/
+*.tmp
