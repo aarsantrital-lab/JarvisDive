@@ -65,6 +65,12 @@ def match(body):
         return act("diagnose", "Checking the laptop")
     if re.fullmatch(r"(?:turn (?:on|off) |toggle )(?:the |my )?bluetooth", t):
         return act("settings_page", "Bluetooth settings", page="bluetooth")
+    if re.fullmatch(r"(?:duplicate|clone)(?: this| the)? tab", t):
+        return act("duplicate_tab", "Duplicating the tab")
+    if re.fullmatch(r"(?:read|describe|explain)(?: me)?(?: my| the| this) screen", t):
+        return act("explain_screen", "Looking")
+    if re.fullmatch(r"(?:zoom (?:to |back to )?(?:100 ?(?:%|percent)?|normal)|(?:reset|normal)(?: the)? zoom)", t):
+        return act("press_key", "Normal zoom", keys="ctrl+0")
     return None
 
 
@@ -134,6 +140,14 @@ class Handy:
             return Result(False, f"I don't know which date {when} is")
         return Result(True, f"{date:%A}, {date.day} {date:%B %Y}")
 
+    def do_duplicate_tab(self):
+        hwnd = self.window()
+        if not hwnd or winio.process_name(hwnd) not in winio.BROWSERS or not winio.focus(hwnd):
+            return Result(False, "That works in a browser")
+        winio.press("alt+d")
+        winio.press("alt+enter")                    # the address in a new tab: works in every Chromium browser
+        return Result(True, "Duplicated the tab")
+
     def do_copy_all(self):
         winio.press("ctrl+a")
         winio.press("ctrl+c")
@@ -197,6 +211,7 @@ CATALOG = {
     "mute": ("mute or unmute the sound", {"on": "bool"}),
     "day_of": ("which weekday a date falls on", {"when": "str"}),
     "copy_all": ("select all and copy", {}),
+    "duplicate_tab": ("open the current tab's address in another tab", {}),
     "latest_download": ("open the newest file in Downloads", {}),
     "net_check": ("check whether the internet works and what is wrong", {}),
     "copy_answer": ("copy your last answer to the clipboard", {}),
