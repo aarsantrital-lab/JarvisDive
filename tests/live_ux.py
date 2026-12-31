@@ -116,7 +116,7 @@ def main(parts):
             return check("test browser in front", False)
         if "seeds" in parts:
             utter("set YouTube volume to thirty percent")
-            check("youtube volume", said("player 3") or said("player 29"), done)
+            check("youtube volume", any(said(f"player {n}%") for n in range(27, 34)), done)     # about 2% per pixel
             utter("click the hamburger menu")
             check("hamburger is Guide", said("guide") and not said("can't"), done)
             utter("click the YouTube logo")
