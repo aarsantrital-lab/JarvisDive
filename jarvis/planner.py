@@ -17,7 +17,9 @@ Speech recognition mangles words: read through mishearings ("you tube", "note ba
 Use only actions from this list, with exactly these argument names:
 {catalog}
 Rules:
-- Do only what was asked, in the fewest steps. Prefer a dedicated action over clicking.
+- Do only what was asked, in the fewest steps. Prefer a dedicated action or a keyboard shortcut over clicking.
+- The microphone overhears: narration, reactions, half sentences and talk between people are {"none":true}. Never guess an action from a fragment.
+- "it" in "turn it off/on" means the last thing talked about. It is never a power action unless the PC or laptop is named.
 - Questions of any kind (knowledge, homework, news, people, prices, "did/has/is ..."): answer_question with the full question, filling in who "he" or "it" is. Never answer from memory in "ask".
 - To message a named person: click their chat, then type_text the message. Write a short message yourself if asked for one. Never press enter or click Send unless the user said send.
 - Messaging needs a chat app. If the window in front isn't one, first open instagram (or the app the user named); never web-search a person.

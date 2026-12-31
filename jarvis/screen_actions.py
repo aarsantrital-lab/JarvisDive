@@ -66,6 +66,7 @@ class ScreenActions:
                 numbered = self.do_show_numbers()
                 if numbered.ok:
                     numbered.message = f"I can't see {target}. Say a number"
+                    numbered.ok = False                 # so "click the box and type hi" doesn't type into the wrong place
                     return numbered
             return Result(False, f"I can't see {target}")
         verb = "Hover" if hover else "Click"

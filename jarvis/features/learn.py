@@ -168,7 +168,7 @@ class Learn:
         """From the model's own knowledge when that is safe; from a web search when it may be out of date or unsure."""
         self.ui_status("Thinking", question[:60])
         today = f"Today is {dt.date.today():%d %B %Y}. The student is in Nepal. " + memory.context()
-        brief = "Answer correctly and briefly: the direct answer first, then up to four short lines of explanation or a worked step."
+        brief = "Answer correctly and briefly: the direct answer first, then up to four short lines of explanation or a worked step. Plain text, no markdown."
         earlier = ""
         if self.asked and time.time() - self.asked[2] < 300:
             earlier = (f"Just before, the student asked: {self.asked[0]}\nYou answered: {self.asked[1][:300]}\n"

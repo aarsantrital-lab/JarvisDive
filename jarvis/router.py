@@ -108,7 +108,7 @@ def exact(text):
     if x := m(r"(?:(?:turn|increase|decrease|reduce|lower) )?(?:the )?volume (up|down)(?: by)? ?\d{1,3}") or m(r"(increase|decrease|reduce|lower) (?:the )?volume by \d{1,3}"):
         down = re.search(r"\b(?:down|decrease|reduce|lower)\b", t)
         return act("media", "Volume", key="volumedown" if down else "volumeup")
-    if x := m(r"(?:set |change |put |turn |make )?(?:the )?(?:(system|youtube|video|spotify|song)(?: song| video)? )?volume (?:(?:down |up )?(?:to |at ))?(\d{1,3}) ?(?:%|percent)?"):
+    if x := m(r"(?:set |change |put |turn |make )?(?:(?:the|my) )?(?:(?:windows|laptop|pc) )?(?:(system|youtube|video|spotify|song)(?: song| video)? )?volume (?:(?:down |up )?(?:to |at ))?(?:a )?(\d{1,3}) ?(?:%|percent)?"):
         if int(x[2]) <= 100:
             return act("volume", f"Volume {x[2]}%", level=int(x[2]), app=x[1] or "")
 
@@ -137,7 +137,7 @@ def exact(text):
         return act("press_key", "Full screen", keys="f")
     if x := m(r"scroll(?: (?:the page|it))?(?: all the way)?(?: to)?(?: the)? (up|down|top|bottom)(?: a (?:bit|little))?(?: more| again)?"):
         return act("scroll", f"Scroll {x[1]}", where=x[1])
-    if m(r"(?:go )?back(?: a page| one page| to (?:the )?previous page)?|(?:go to (?:the )?)?previous page"):
+    if m(r"(?:go )?back(?: a page| one page| to (?:the )?previous page)?(?: once)?|(?:go to (?:the )?)?previous page"):
         return act("press_key", "Back", keys="alt+left")
     if m(r"(?:open (?:a |one )?)?new tab|open (?:a|one) tab"):
         return act("press_key", "New tab", keys="ctrl+t")
@@ -184,7 +184,7 @@ def exact(text):
     if x := m(r"close (?:the |that )?tab (?:of|with|for|about) (?:the )?(.+)"):
         return act("close_tab", "Closing tab", n=None, name=x[1], duplicate=False)
     if x := m(r"(?:close|quit|exit) (?:the )?(.+?)(?: app| application)?"):
-        if not re.fullmatch(r"(?:browser|file|pdf|video|ad|chat|menu|side ?bar|notification|search bar|last (?:one|1)|dictation(?: mode)?|quiz|full ?screen(?: mode)?)", x[1]) and x[1].split()[0] not in ("it", "this", "that", "these", "those") and "tab" not in x[1].split() and "window" not in x[1].split():
+        if not re.fullmatch(r"(?:browser|file|pdf|video|ad|chat|menu|side ?bar|notification|search bar|last (?:one|1)|dictation(?: mode)?|quiz|full ?screen(?: mode)?)", x[1]) and x[1].split()[0] not in ("it", "this", "that", "these", "those", "on", "one", "two", "three", "four", "five") and "tab" not in x[1].split() and "window" not in x[1].split():
             return act("close_app", f"Closing {x[1]}", name=x[1])
     return None
 

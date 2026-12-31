@@ -289,7 +289,7 @@ def match(body):
             return act("press_key", say, keys=keys)
 
     # tabs by position: "click on the first tab", "tab 3", "go to the last tab"
-    if x := m(rf"(?:(?:click|open|go|switch|select|tap|show)(?: on| to)? )?(?:the )?{NTH} tab") or \
+    if x := m(rf"(?:(?:click|open|go|switch|select|tap|show)(?: on| to)? )?(?:(?:the|my) )?{NTH} tab") or \
             m(r"(?:(?:click|open|go|switch|select)(?: on| to)? )?tab (?:number )?(\d+)"):
         n = int(x[1]) if x[1].isdigit() else ordinal(x[1])
         return act("switch_tab", "Switching tab", n=n, name="")

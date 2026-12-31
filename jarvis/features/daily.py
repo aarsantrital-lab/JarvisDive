@@ -8,6 +8,7 @@ import time
 from .. import config
 from ..results import Result
 from ..router import act
+from ..text import digits
 
 LOCK = threading.RLock()
 WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
@@ -116,9 +117,14 @@ def rows(items):
 class Daily:
     # reminders
     def do_remind(self, text, kind="reminder"):
-        at, what = when(text)
+        at, what = when(digits(text))
         if not at:
-            return Result(False, f"When should the {kind} go off?", question=True)
+            def then(said):
+                said = digits(said.strip(" .?!"))
+                if not re.match(r"(?i)(?:in|at|on|after|tomorrow|tonight|today|next)\b", said):
+                    said = ("at " if re.search(r"(?i)\b[ap]\.?m\b|o'clock|\d:\d", said) else "in ") + said
+                return act("remind", f"Setting {kind}", text=f"{text} {re.sub(r'(?i)^after ', 'in ', said)}".strip(), kind=kind)
+            return Result(False, f"When should the {kind} go off?", question=True, then=then)
         what = re.sub(r"^(?:to|that|about|called|named) ", "", what.strip(" ,.")) or kind.title()
         with LOCK:
             items = config.read_json("reminders.json", [])

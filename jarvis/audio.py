@@ -237,7 +237,8 @@ class Listener:
         last, self.last_clause = getattr(self, "last_clause", ("", 0.0)), (key, now)
         if key == last[0] and now - last[1] < 1.5 and re.match(r"(?:open|launch|start|switch to|play) ", key):
             return
-        self.pipeline.submit(self.keyterms.correct(clause))
+        clause = self.keyterms.correct(clause)
+        self.pipeline.submit(clause, "ambient") if self.ambient else self.pipeline.submit(clause)
 
     def on_event(self, event):
         with self.lock:
@@ -275,7 +276,7 @@ class Listener:
                 if self.speaking() and said not in STOP and said not in ("stop reading", "quiet", "be quiet", "shut up"):
                     self.segmenter.reset()          # that's our own voice reading aloud
                     return
-                if kind == "partial" and said in STOP and not self.stopped_text:
+                if kind == "partial" and said in STOP and said != "cancel" and not self.stopped_text:      # "cancel my alarm" is not a panic
                     self.stopped_text = said
                     self.pipeline.halt()
                 # hands-free while something else is making sound: that's a video talking, not the user

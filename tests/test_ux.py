@@ -66,3 +66,28 @@ def test_deepgram_address_keeps_its_settings(monkeypatch, override, host):
     monkeypatch.setattr(stt_deepgram.threading.Thread, "start", lambda self: None)
     url = stt_deepgram.Stream({"model": "nova-3"}, [], lambda event: None).url
     assert url.startswith(f"wss://{host}/v1/listen?model=nova-3&")
+
+
+@pytest.mark.parametrize("said", ["set the volume to a 50%", "set my windows volume to 100%", "set my volume to 100%"])
+def test_volume_phrasings(said):
+    assert router.exact(said).action == "volume"
+
+
+def test_small_fixes():
+    from jarvis import pipeline
+    from jarvis.features import commands
+    assert commands.match("click on my last tab").action == "switch_tab"
+    assert not pipeline.UNFINISHED.search("click on like") and pipeline.UNFINISHED.search("search for something like")
+    assert pipeline.ADDRESSED.match("open notepad") and pipeline.ADDRESSED.match("hey jarvis, mute")
+    assert not pipeline.ADDRESSED.match("the suspect has round eyes")
+    assert router.exact("close one") is None or router.exact("close one").action != "close_app"
+
+
+def test_spoken_timer_and_its_follow_up(tmp_path, monkeypatch):
+    from jarvis import config
+    from jarvis.features.daily import Daily
+    monkeypatch.setattr(config, "DATA", tmp_path)
+    assert Daily().do_remind("in twenty five seconds", "timer").ok
+    asked = Daily().do_remind("tea", "timer")
+    route = asked.then("twelve minutes")
+    assert Daily().do_remind(**route.args).ok

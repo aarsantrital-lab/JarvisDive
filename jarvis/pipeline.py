@@ -12,10 +12,16 @@ from .segment import split
 log = logging.getLogger("pipeline")
 DECLINE = re.compile(r"(?:no|nope|nothing|none|no thanks|no thank you|thank you|thanks|okay|ok|don't|do not|don't save|leave it|skip)")
 ANY = re.compile(r"(?:just )?click (?:on )?(?:it|one|any(?: of them| one)?)|any(?: one)?|either(?: one)?|(?:both|they) are the same.*")
-UNFINISHED = re.compile(r"^(?!(?:[Ww]hat|[Ww]ho|[Ww]here|[Ww]hich|[Hh]ow)\b.*\b(?:for|about|to|of)$).*\b(?:[Ll]ike|[Ff]or|[Tt]he|(?<![Cc]trl )(?<![Cc]ontrol )a|[Aa]n|[Aa]nd|[Oo]f|[Aa]bout|[Cc]alled|[Tt]o)$")
+UNFINISHED = re.compile(r"^(?!(?i:(?:(?:double|right)[- ]?)?(?:click|tap|press|hit)(?: on)?(?: the)? (?:like|about|a))$)(?!(?:[Ww]hat|[Ww]ho|[Ww]here|[Ww]hich|[Hh]ow)\b.*\b(?:for|about|to|of)$).*\b(?:[Ll]ike|[Ff]or|[Tt]he|(?<![Cc]trl )(?<![Cc]ontrol )a|[Aa]n|[Aa]nd|[Oo]f|[Aa]bout|[Cc]alled|[Tt]o)$")
 HALF_ASKED = re.compile(r"(?i)\bthe \w+ of$")          # "what is the name of the spouse of"
 
 
+# what something said *to* JARVIS starts with; hands-free ignores guesses about anything else
+ADDRESSED = re.compile(r"(?i)^(?:(?:hey|okay|ok|so|now|and|then|please)[, ]+)*(?:jarvis\b|open|close|play|pause|resume|stop|click|tap|press|scroll|"
+                       r"search|go|switch|type|write|set|start|show|find|read|make|take|send|message|reply|remind|turn|mute|unmute|minimi|maximi|"
+                       r"what|who|when|where|why|how|which|is|are|can|could|would|will|do|does|did|tell|explain|give|add|create|draw|remember|"
+                       r"forget|translate|summari|check|copy|paste|save|delete|clear|number|refresh|reload|zoom|snap|lock|launch|next|previous|"
+                       r"new|run|calculate|convert|define|teach|quiz|help|raise|lower|increase|decrease|skip|enter|hide|cancel|volume|brightness)")
 STOP_LISTENING = re.compile(r"stop listening|go to sleep|(?:turn off |disable |stop )?hands? ?free(?: mode)?(?: off)|(?:turn off|disable|stop) hands? ?free(?: mode)?")
 
 
@@ -77,6 +83,8 @@ class Pipeline:
                 self.pending, self.prefix, self.held = None, "", None
                 text = text[m.end():]
                 change = router.TAIL.sub("", text)
+                if picked_number(change) is not None:       # "actually, one" with nothing to choose is not a correction
+                    return
                 editable = getattr(self.executor, "draft", "") or (self.busy and getattr(self.executor, "goal", ""))
                 if change and editable and self.router.route(text).action in ("", "plan"):
                     return self._enqueue(router.act("amend", "Changing it", change=change))
@@ -141,6 +149,12 @@ class Pipeline:
                 return
             route = self.router.route(text)
             route.said = router.tidy(text)
+            if source == "ambient" and not self.pending and not ADDRESSED.match(said) \
+                    and (route.kind in ("ask", "wait") or route.action in ("plan", "answer_question", "click", "open", "focus", "switch_tab")):
+                log.info("ignored background talk: %s", said)
+                return
+            if route.say == "Close what?" and getattr(self.executor, "front_is_browser", lambda: False)():
+                route = router.act("close_tab", "Closing tab", n=None, name="", duplicate=False)     # reopen undoes it
             if self.pending and self.held is not None and route.action in ("type_text", "press_key", "save_file", "scroll"):
                 self.held.append((self.generation, route))        # it follows the step that is still asking
                 return
@@ -172,10 +186,12 @@ class Pipeline:
                 return
             if route.kind in ("yes", "no"):
                 return
+            if self.pending and route.action == "plan" and len(said.split()) <= 4:     # "two... no": still choosing
+                return self.ui.status("asking", "Say a number, or cancel")
             self.pending, self.held = None, None          # a new command: whatever was waiting is off
             if route.kind == "act":
                 self.last = route
-            if route.kind == "act" and source == "voice" or route.kind == "act" and source == "typed":
+            if route.kind == "act" and source in ("voice", "ambient", "typed"):
                 self.recent = self.recent[-9:] + [router.TAIL.sub("", text)]
                 self.executor.recent = list(self.recent)
                 config.write_json("recent.json", [config.redact(r) for r in self.recent])

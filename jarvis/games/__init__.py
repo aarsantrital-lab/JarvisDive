@@ -28,6 +28,9 @@ class Games:
 
     def do_2048(self, command="start", target=None):
         from . import game2048
+        if command == "start" and "2048" not in winio.title(winio.foreground()) and self.do_open_url("https://play2048.co").ok:
+            winio.wait_for(lambda: False, 2.5, self.halted)
+            self.check()
         with winio.turbo_pointer():
             return game2048.run(self, command, target)
 

@@ -419,11 +419,20 @@ class Executor(ScreenActions, Features, Games):
         hwnd = self.window()
         return self._close([hwnd], "the window") if hwnd else Result(False, "No window to close")
 
+    def front_is_browser(self):
+        return winio.process_name(winio.foreground()) in winio.BROWSERS
+
     def do_close_app(self, name):
         key = self.settings.get("apps", {}).get(name.lower(), name).lower()
         key = key.replace("google ", "").replace("microsoft ", "")
         open_ = winio.windows()
-        found = [w for w in open_ if key.replace(" ", "") in winio.process_name(w)]
+        k = key.replace(" ", "")
+        k = {"edge": "msedge", "word": "winword", "visualstudiocode": "code", "filexplorer": "explorer"}.get(k, k)
+
+        def same(process):
+            process = process.removesuffix(".exe")
+            return process.rstrip("0123456789") == k or process == k or len(k) >= 5 and k in process
+        found = [w for w in open_ if same(winio.process_name(w))]
         if not found:       # store apps share a host process; never match a browser by its tab title
             found = [w for w in open_ if winio.process_name(w) not in winio.BROWSERS
                      and (winio.title(w).lower() == key or winio.title(w).lower().endswith("- " + key))]
