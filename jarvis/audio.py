@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import re
+import socket
 import struct
 import threading
 import time
@@ -130,6 +131,7 @@ class Listener:
         self.offline = None             # the offline one, built when first needed
         self.offline_broken = False
         self.offline_until = 0.0
+        self.probing = False
         self.unheard = None             # recent audio Deepgram hasn't answered, replayed if it proves unreachable
         self.generation = 0
         self.opened = 0.0
@@ -262,7 +264,7 @@ class Listener:
             self.last_heard = time.monotonic()
             offline = self._offline_stt()
             no_key = not getattr(self.stt, "items", True)       # Deepgram was never set up
-            use_offline = bool(offline) and (no_key or time.monotonic() < self.offline_until)
+            use_offline = bool(offline) and (no_key or self.offline_until > 0)
             try:
                 self._open(offline if use_offline else self.stt.primary)
             except Exception as e:
@@ -353,7 +355,9 @@ class Listener:
                     self.last_heard = time.monotonic()
                     self.ui.status("listening", "", text)
                     if not local:                           # Deepgram is answering, so we are online
-                        self.unheard, self.announced = None, False
+                        if (buffer := self.unheard) is not None:
+                            buffer.clear()
+                        self.announced = False
                 said = TAIL.sub("", normalize(text)).lower()
                 if self.speaking() and said not in STOP and said not in ("stop reading", "quiet", "be quiet", "shut up"):
                     self.segmenter.reset()          # that's our own voice reading aloud
@@ -375,6 +379,16 @@ class Listener:
             if kind != "partial":
                 self.stopped_text = ""          # that utterance is over; the next "stop" counts again
 
+    def _probe(self):
+        """Is Deepgram reachable again? Stay on offline speech until it is."""
+        try:
+            socket.create_connection(("api.deepgram.com", 443), 3).close()
+            self.offline_until = 0.0
+        except OSError:
+            self.offline_until = time.monotonic() + RETRY_ONLINE
+        finally:
+            self.probing = False
+
     def _watch(self):
         import comtypes
         comtypes.CoInitialize()
@@ -386,6 +400,9 @@ class Listener:
                 self._hands_free_tick()
             if expire := getattr(self.pipeline, "expire", None):
                 expire()
+            if 0 < self.offline_until < time.monotonic() and not self.probing:
+                self.probing = True
+                threading.Thread(target=self._probe, daemon=True).start()
             if not self.in_session:
                 ready = False
                 continue
@@ -399,7 +416,7 @@ class Listener:
                     if self.in_session and not self._go_offline():
                         self.opened = time.monotonic()  # nothing to switch to: don't ask again for a while
             elif self.ambient and stt and stt is self.offline and getattr(self.stt, "items", True) and not self.pipeline.busy \
-                    and time.monotonic() > self.offline_until and time.monotonic() - self.last_heard > 2:
+                    and not self.offline_until and time.monotonic() - self.last_heard > 2:
                 self.end()                              # hands-free reopens at once, on Deepgram again
                 continue
             if self.pipeline.busy or self.pipeline.pending or self.pipeline.followup or getattr(self.pipeline, "dictating", False) \

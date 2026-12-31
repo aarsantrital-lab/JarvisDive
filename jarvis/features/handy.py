@@ -50,8 +50,8 @@ def match(body):
         return act("island", "Opening the island")
     if x := re.fullmatch(r"(?:what|which) day (?:is|was|will (?:it )?be|falls on)(?: the)? (.+?)(?: be)?|what(?:'s| is) the (?:day|date) (?:on )?"
                          r"(tomorrow|yesterday|day after tomorrow)|what(?:'s| is) (tomorrow|yesterday)(?:'s)? (?:date|day)", t):
-        when = (x[1] or x[2] or x[3]).strip()
-        if when not in ("it", "today", "it today"):
+        when = (x[1] or x[2] or x[3]).strip().removeprefix("it ")
+        if when in ("yesterday", "day after tomorrow") or when not in ("it", "today") and target_date(when, dt.date.today()):
             return act("day_of", "Checking the date", when=when)
     if re.fullmatch(r"what did i do today|(?:show )?(?:my )?(?:activity|actions)(?: today)?", t):
         return act("history", "History")
@@ -149,6 +149,11 @@ class Handy:
         return Result(True, "Duplicated the tab")
 
     def do_copy_all(self):
+        hwnd = self.window()
+        if not hwnd or not winio.focus(hwnd):
+            return Result(False, "No window to copy from")
+        if winio.process_name(hwnd) in ("windowsterminal.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "conhost.exe"):
+            return Result(False, "I won't send Ctrl+C to a terminal: it stops what's running")
         winio.press("ctrl+a")
         winio.press("ctrl+c")
         return Result(True, "Copied everything")
