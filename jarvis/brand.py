@@ -53,7 +53,7 @@ def render():
     pixel.text(p, 640, 190, "jarvisdive", 14, pixel.CREAM, "center")
     pixel.text(p, 640, 330, "talk to your windows pc. it acts while you're still speaking.", 3, pixel.CREAM, "center")
     p.end()
-    image.save(str(out / "banner.png"))
+    image.save(str(out / "banner-pixel.png"))
 
 
 if __name__ == "__main__":
