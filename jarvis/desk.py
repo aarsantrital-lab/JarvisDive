@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLabel, QLine
 from . import config, decor, theme
 from .features import clock
 from .features.daily import LOCK
+from .panel import breakable
 from .settings_ui import label, stylesheet
 from .widgets import Card
 
@@ -27,11 +28,35 @@ def nepali_date():
 
 
 def small(text, action, tip=""):
-    button = QPushButton(text)
+    button = QPushButton(text, objectName="mini")
     button.setToolTip(tip)
     button.setCursor(Qt.PointingHandCursor)
+    button.setFocusPolicy(Qt.TabFocus)          # a click leaves no focus ring behind
     button.clicked.connect(action)
     return button
+
+
+def words_of(text, name=""):
+    """A wrapping label that shows what the user wrote as written: apostrophes and "&" are not HTML."""
+    out = label(breakable(text), name, wrap=True)
+    out.setTextFormat(Qt.PlainText)
+    return out
+
+
+class Tick(QLabel):
+    """A to-do's words. A click ticks its box; a QCheckBox's own text cannot wrap."""
+
+    def __init__(self, text, box):
+        super().__init__(breakable(text), wordWrap=True, textFormat=Qt.PlainText)
+        self.box = box
+        self.setCursor(Qt.PointingHandCursor)
+
+    def mousePressEvent(self, event):
+        event.accept()                          # not the start of a window drag
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.box.toggle()
 
 
 class Desk(QWidget):
@@ -56,9 +81,12 @@ class Desk(QWidget):
         words.addWidget(self.clock)
         words.addWidget(self.date)
         head.addLayout(words, 1)
-        for glyph, action in (("\uE921", self.showMinimized), ("\uE8BB", self.close)):
+        for glyph, action, tip in (("\uE921", self.showMinimized, "Minimise"), ("\uE8BB", self.close, "Close (Esc)")):
             button = QPushButton(glyph, objectName="window")
             button.setFixedSize(30, 30)
+            button.setToolTip(tip)
+            button.setCursor(Qt.PointingHandCursor)
+            button.setFocusPolicy(Qt.TabFocus)
             button.clicked.connect(action)
             head.addWidget(button, 0, Qt.AlignTop)
         outer.addLayout(head)
@@ -68,6 +96,7 @@ class Desk(QWidget):
         grid.setContentsMargins(0, 6, 6, 0)
         grid.setSpacing(12)
         self.lists = {}
+        columns = 2 if self.width() >= 740 else 1           # two cards don't fit side by side on a small screen
         for i, (key, title) in enumerate((("timers", "Timers"), ("todos", "To-do"), ("alarms", "Alarms and reminders"),
                                           ("notes", "Notes"), ("shopping", "Shopping"), ("coming", "Coming up"))):
             card = Card()
@@ -88,9 +117,9 @@ class Desk(QWidget):
                 edit.returnPressed.connect(lambda k=key, e=edit: self.add(k, e))
                 card.add(edit)
             card.layout_.addStretch(1)
-            grid.addWidget(card, i // 2, i % 2)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
+            grid.addWidget(card, i // columns, i % columns)
+        for column in range(columns):
+            grid.setColumnStretch(column, 1)
         area = QScrollArea(widgetResizable=True)
         area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         area.setWidget(content)
@@ -105,7 +134,16 @@ class Desk(QWidget):
 
     def restyle(self):
         colours = theme.current()
-        self.setStyleSheet(stylesheet(colours) + f"QCheckBox {{ color: {theme.rgba(colours.text)}; font: 13px 'Segoe UI'; spacing: 8px; }}")
+        hover, pressed = theme.rgba(colours.field), theme.rgba(theme.alpha(colours.leaf, 80))
+        muted, accent = theme.rgba(colours.muted), colours.accent.name()
+        self.setStyleSheet(stylesheet(colours) + f"QPushButton#mini {{ padding: 5px 11px; }}"
+                           f"QPushButton:pressed, QPushButton#window:pressed {{ background: {pressed}; }}"
+                           f"QWidget#tick {{ border-radius: 8px; }} QWidget#tick:hover {{ background: {hover}; }}"
+                           # drawn here: the native box does not show on this translucent window
+                           f"QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {muted}; border-radius: 8px; }}"
+                           f"QCheckBox::indicator:hover {{ border-color: {accent}; background: {hover}; }}"
+                           f"QCheckBox::indicator:pressed {{ background: {pressed}; }}"
+                           f"QCheckBox::indicator:checked {{ border-color: {accent}; background: {accent}; }}")
         self.seen = None
         self.update()
 
@@ -121,28 +159,38 @@ class Desk(QWidget):
         self.clock.setText(now.strftime("%I:%M:%S %p").lstrip("0"))
         self.date.setText(f"{now:%A, %d %B %Y}   {nepali_date()}")
         data = self.snapshot()
-        key = repr(data)
+        key = repr((now.date(), data))          # "in 3 days" and day names change at midnight
         if key != self.seen:
             self.seen = key
             self.rebuild(*data)
         for timer, text in getattr(self, "counting", []):
             text.setText(clock.span(clock.remaining(timer)))
 
-    def fill(self, key, rows, empty):
+    def fill(self, key, rows, empty, grow=0, hidden=0):
+        """Replace a card's rows. The widget at index "grow" takes the spare width and wraps."""
         box = self.lists[key]
         while box.count():
             item = box.takeAt(0)
             if item.widget():
+                item.widget().hide()            # deleteLater alone leaves it painted until the next loop
                 item.widget().deleteLater()
-        for widgets in rows or [[label(empty, "muted")]]:
+        if hidden > 0:
+            rows = rows + [[words_of(f"+{hidden} more", "muted")]]
+        for widgets in rows or [[words_of(empty, "muted")]]:
             line = QWidget()
             layout = QHBoxLayout(line)
             layout.setContentsMargins(0, 0, 0, 0)
             layout.setSpacing(6)
+            if isinstance(widgets[0], QCheckBox):       # the whole to-do row is clickable, so it lights up
+                line.setObjectName("tick")
+                line.setAttribute(Qt.WA_StyledBackground)
+                layout.setContentsMargins(4, 3, 4, 3)
             for i, widget in enumerate(widgets):
-                layout.addWidget(widget, 1 if i == len(widgets) - 1 and len(widgets) == 1 else 0)
-                if i == 0 and len(widgets) > 1:
-                    layout.addSpacing(2)
+                stretch = 1 if i == min(grow, len(widgets) - 1) else 0
+                if isinstance(widget, QCheckBox):
+                    layout.addWidget(widget, 0, Qt.AlignTop)
+                else:
+                    layout.addWidget(widget, stretch)
             box.addWidget(line)
 
     def rebuild(self, reminders, todos, notes, shopping, birthdays, exams):
@@ -152,12 +200,12 @@ class Desk(QWidget):
             left = label(clock.span(clock.remaining(r)), "title")
             self.counting.append((r, left))
             paused = "left" in r
-            name = label(html.escape(r["text"]), "muted")
-            name.setMinimumWidth(80)
+            name = words_of(r["text"], "muted")
+            name.setMinimumWidth(56)
             rows.append([left, name, small("+1 min", lambda _=False, i=r["made"]: self.change(i, extend=60)),
                          small("Resume" if paused else "Pause", lambda _=False, i=r["made"]: self.change(i, pause=True)),
                          small("\u2715", lambda _=False, i=r["made"]: self.remove(i), "Cancel")])
-        self.fill("timers", rows, "No timers. Pick one above or say \u201cset a timer\u201d.")
+        self.fill("timers", rows, "No timers. Pick one above or say \u201cset a timer\u201d.", grow=1)
 
         rows = []
         for r in reminders:
@@ -166,31 +214,35 @@ class Desk(QWidget):
             at = dt.datetime.fromtimestamp(r["at"])
             stamp = clock.clock_time(r["at"]) + ("" if at.date() == dt.date.today() else at.strftime(" %a %d"))
             extra = f" \u00b7 {clock.day_label(r['days'])}" if r.get("days") else f" \u00b7 every {r['every'] / 60:g} min" if r.get("every") else ""
-            text = QLabel(f"<b>{stamp}</b>&nbsp; {html.escape(r['text'])}<span style='color:#888'>{extra}</span>")
+            text = QLabel(f"<b>{stamp}</b>&nbsp; {html.escape(breakable(r['text']))}<span style='color:#888'>{extra}</span>")
+            text.setTextFormat(Qt.RichText)
             text.setWordWrap(True)
-            text.setMinimumWidth(240)
+            text.setMinimumWidth(150)
             rows.append([text, small("\u2715", lambda _=False, i=r["made"]: self.remove(i), "Delete")])
-        self.fill("alarms", rows[:8], "Nothing scheduled.")
+        self.fill("alarms", rows[:20], "Nothing scheduled.", hidden=len(rows) - 20)
 
         rows = []
-        for n in todos[:10]:
-            check = QCheckBox(n["text"])
+        for n in todos[:30]:
+            check = QCheckBox()
+            check.setCursor(Qt.PointingHandCursor)
+            check.setAccessibleName(n["text"])
             check.toggled.connect(lambda on, t=n["t"]: on and QTimer.singleShot(250, lambda: self.done(t)))
-            rows.append([check])
-        self.fill("todos", rows, "All done.")
-        self.fill("notes", [[label("\u2022 " + html.escape(n["text"]), wrap=True)] for n in notes], "No notes yet.")
-        rows = [[label("\u2022 " + html.escape(item)), small("\u2715", lambda _=False, x=item: self.drop_item(x))] for item in shopping[:10]]
-        self.fill("shopping", rows, "The list is empty.")
+            rows.append([check, Tick(n["text"], check)])
+        self.fill("todos", rows, "All done.", grow=1, hidden=len(todos) - 30)
+        self.fill("notes", [[words_of("\u2022 " + n["text"])] for n in notes], "No notes yet.")
+        rows = [[words_of("\u2022 " + item), small("\u2715", lambda _=False, x=item: self.drop_item(x), "Remove")]
+                for item in shopping[:30]]
+        self.fill("shopping", rows, "The list is empty.", hidden=len(shopping) - 30)
 
-        coming = [f"\U0001F382 {html.escape(n)}: {'today' if not away else f'in {away} days'}" for away, n, _ in birthdays[:4]]
+        coming = [f"\U0001F382 {n}: {'today' if not away else f'in {away} days'}" for away, n, _ in birthdays[:4]]
         for exam in exams:
             try:
                 away = (dt.date.fromisoformat(exam["date"]) - dt.date.today()).days
             except (KeyError, ValueError, TypeError):
                 continue
             if 0 <= away <= 60:
-                coming.append(f"\U0001F4DA {html.escape(str(exam.get('subject', 'Exam')))}: in {away} days")
-        self.fill("coming", [[label(c)] for c in coming[:8]], "No birthdays or exams soon.")
+                coming.append(f"\U0001F4DA {exam.get('subject', 'Exam')}: {'today' if not away else f'in {away} days'}")
+        self.fill("coming", [[words_of(c)] for c in coming[:8]], "No birthdays or exams soon.")
 
     # ---- actions (each rewrites its file; the next tick redraws)
     def start_timer(self, seconds):
@@ -273,7 +325,13 @@ class Desk(QWidget):
 
     def mouseMoveEvent(self, event):
         if self.drag is not None and event.buttons() & Qt.LeftButton:
-            self.move(event.globalPosition().toPoint() - self.drag)
+            pointer = event.globalPosition().toPoint()
+            self.move(self.kept_on_screen(pointer - self.drag, (QGuiApplication.screenAt(pointer) or self.screen()).availableGeometry()))
+
+    def kept_on_screen(self, pos, area):
+        """There is no title bar to grab from outside, so the top edge and part of the width stay reachable."""
+        return QPoint(max(area.left() - self.width() + 140, min(pos.x(), area.right() - 140)),
+                      max(area.top(), min(pos.y(), area.bottom() - 80)))
 
     def mouseReleaseEvent(self, _):
         self.drag = None

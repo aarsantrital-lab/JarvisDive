@@ -7,11 +7,13 @@ import os
 import re
 import subprocess
 import threading
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QPropertyAnimation, QRect, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QListWidget, QListWidgetItem, QStyledItemDelegate, QStyle, QVBoxLayout, QWidget
+from PySide6.QtCore import QEasingCurve, QParallelAnimationGroup, QPoint, QPropertyAnimation, QRect, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QLinearGradient, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QLabel, QLineEdit, QListWidget, QListWidgetItem, QStyledItemDelegate,
+                               QStyle, QVBoxLayout, QWidget)
 
 from . import config, theme, winio
 
@@ -82,8 +84,14 @@ class Files:
     """Names under Desktop, Documents and Downloads, indexed in the background."""
 
     def __init__(self):
-        self.items = []
-        threading.Thread(target=self._index, daemon=True).start()
+        self.items, self.indexed = [], 0.0
+        self.reindex()
+
+    def reindex(self, older_than=0):
+        """Walk the folders again in the background if the list is older than this many seconds."""
+        if not self.indexed or time.monotonic() - self.indexed >= older_than:
+            self.indexed = time.monotonic()
+            threading.Thread(target=self._index, daemon=True).start()
 
     def _index(self):
         home = Path.home()
@@ -174,14 +182,11 @@ def search(query, apps, files, windows=(), recent=()):
         out = [(r, "Run again", "recent", r) for r in list(recent)[::-1][:4]]
         seen = {r[0] for r in out}
         return status_rows() + out + [(e.strip(), "Enter to run, Tab to edit", "example", e) for e in EXAMPLES if e.strip() not in seen][:8]
-    from .features.extras import convert_money, parse_money     # late: features imports this module
+    from .features.extras import convert_money_cached, parse_money     # late: features imports this module
     out = quick_entries(query)
     money = None
     if parsed := parse_money(q):
-        try:
-            money = convert_money(*parsed)
-        except RuntimeError:
-            pass
+        money = convert_money_cached(*parsed)          # saved rates only: a fetch would stall every keystroke
     if result := (money or convert(q) or calculate(q)):
         out.append((f"= {result}", "Enter copies the result", "answer", result))
     if q.startswith("?"):
@@ -204,7 +209,35 @@ def search(query, apps, files, windows=(), recent=()):
 
 
 # Opening a script or program found on disk runs it, so Spotlight reveals those in Explorer instead.
-RUNNABLE = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".com", ".reg", ".hta", ".wsf", ".jar", ".py", ".lnk"}
+RUNNABLE = {".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".msi", ".scr", ".com", ".reg", ".hta", ".wsf", ".jar", ".py", ".lnk",
+            ".pyw", ".pif", ".cpl", ".msc", ".msp", ".vbe", ".jse", ".wsh", ".url", ".appref-ms"}
+
+
+class Entrance(QParallelAnimationGroup):
+    """A 160 ms fade and slide for a window. play() restarts it from wherever it was; stop() interrupts it."""
+
+    def __init__(self, widget, offset):
+        super().__init__(widget)
+        self.widget, self.offset = widget, offset
+        self.fade, self.slide = QPropertyAnimation(widget, b"windowOpacity", self), QPropertyAnimation(widget, b"pos", self)
+        for animation in (self.fade, self.slide):
+            animation.setDuration(160)
+            animation.setEasingCurve(QEasingCurve.OutCubic)
+            self.addAnimation(animation)
+        self.fade.setStartValue(0.0)
+        self.fade.setEndValue(1.0)
+
+    def play(self, end):
+        self.stop()
+        if not theme.look()["motion"]:
+            self.widget.setWindowOpacity(1.0)
+            self.widget.move(end)
+            return
+        self.slide.setStartValue(end + self.offset)
+        self.slide.setEndValue(end)
+        self.widget.setWindowOpacity(0.0)
+        self.widget.move(end + self.offset)
+        self.start()
 
 
 class Row(QStyledItemDelegate):
@@ -224,23 +257,29 @@ class Row(QStyledItemDelegate):
             p.drawRoundedRect(r, 10, 10)
             p.setBrush(colours.leaf)
             p.drawRoundedRect(QRect(r.left(), r.top() + 10, 3, r.height() - 20), 1.5, 1.5)
+        elif option.state & QStyle.State_MouseOver:
+            p.setPen(Qt.NoPen)
+            p.setBrush(theme.alpha(colours.leaf, 20))
+            p.drawRoundedRect(r, 10, 10)
         icon = QFont("Segoe MDL2 Assets")
         icon.setPixelSize(17)
         p.setFont(icon)
         p.setPen(colours.accent if selected else colours.muted)
         p.drawText(QRect(r.left() + 12, r.top(), 24, r.height()), Qt.AlignVCenter | Qt.AlignLeft, ICONS.get(kind, ""))
         font = QFont("Segoe UI")
+        font.setPixelSize(11)
+        number = f"   Ctrl+{index.row() + 1}" if index.row() < 9 else ""
+        right = LABELS.get(kind, "") + number
+        width = r.width() - 46 - 24 - QFontMetrics(font).horizontalAdvance(right)     # titles stop before the right label
         font.setPixelSize(14)
         p.setFont(font)
         p.setPen(colours.text)
-        width = r.width() - 150
         p.drawText(QRect(r.left() + 46, r.top() + 4, width, 20), Qt.AlignVCenter, p.fontMetrics().elidedText(index.data(), Qt.ElideRight, width))
         font.setPixelSize(11)
         p.setFont(font)
         p.setPen(colours.muted)
         p.drawText(QRect(r.left() + 46, r.top() + 23, width, 16), Qt.AlignVCenter, p.fontMetrics().elidedText(detail or "", Qt.ElideMiddle, width))
-        number = f"   Ctrl+{index.row() + 1}" if index.row() < 9 else ""
-        p.drawText(r.adjusted(0, 0, -12, 0), Qt.AlignVCenter | Qt.AlignRight, LABELS.get(kind, "") + number)
+        p.drawText(r.adjusted(0, 0, -12, 0), Qt.AlignVCenter | Qt.AlignRight, right)
         p.restore()
 
 
@@ -258,6 +297,11 @@ class Spotlight(QWidget):
         self.list = QListWidget()
         self.list.setItemDelegate(Row(self.list))
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.list.setFocusPolicy(Qt.NoFocus)        # a click on a row leaves typing, the arrows and Esc working
+        self.list.setMouseTracking(True)
+        self.list.viewport().setAttribute(Qt.WA_Hover)
+        self.list.viewport().setCursor(Qt.PointingHandCursor)
         hint = QLabel("5m timer   t to-do   r reminder    ↑↓ choose    Enter run    Tab complete    ? ask AI    Esc close")
         for widget in (self.edit, self.list, hint):
             layout.addWidget(widget)
@@ -265,6 +309,7 @@ class Spotlight(QWidget):
         self.edit.returnPressed.connect(self.activate)
         self.edit.installEventFilter(self)
         self.list.itemClicked.connect(lambda _: self.activate())
+        self.entrance = Entrance(self, QPoint(0, -8))
         self.resize(self.W, self.H)
 
     def paintEvent(self, _):
@@ -292,7 +337,10 @@ class Spotlight(QWidget):
     def style_now(self):
         colours = theme.current()
         self.setStyleSheet(f"QLineEdit{{background:transparent;border:0;color:{theme.rgba(colours.text)};padding:14px 18px;"
-                           "font:19px 'Segoe UI'}QListWidget{background:transparent;border:0;outline:0}QScrollBar{width:0}"
+                           "font:19px 'Segoe UI'}QListWidget{background:transparent;border:0;outline:0}"
+                           "QScrollBar:vertical{background:transparent;width:6px;margin:4px 0}"
+                           f"QScrollBar::handle:vertical{{background:{theme.rgba(theme.alpha(colours.muted, 80))};border-radius:3px;min-height:28px}}"
+                           "QScrollBar::add-line,QScrollBar::sub-line,QScrollBar::add-page,QScrollBar::sub-page{height:0;background:none}"
                            f"QLabel{{color:{theme.rgba(colours.muted)};font:11px 'Segoe UI';padding:6px 18px;background:transparent}}")
 
     def toggle(self):
@@ -300,22 +348,21 @@ class Spotlight(QWidget):
             return self.close_()
         self.previous = winio.foreground()
         self.windows = [(h, winio.title(h), winio.process_name(h).removesuffix(".exe")) for h in winio.windows()]
-        screen = QGuiApplication.primaryScreen().geometry()
-        self.move(screen.center().x() - self.W // 2, screen.height() // 6)
+        self.files.reindex(older_than=120)          # files saved or deleted since the last time
         self.style_now()
         self.edit.clear()
         self.refresh("")
-        if theme.look()["motion"]:              # a quick fade in
-            self.setWindowOpacity(0.0)
-            self.fade = QPropertyAnimation(self, b"windowOpacity", self)
-            self.fade.setDuration(130)
-            self.fade.setStartValue(0.0)
-            self.fade.setEndValue(1.0)
-            self.fade.start()
+        self.entrance.play(self.place(QGuiApplication.primaryScreen().availableGeometry()))
         self.show()
         winio.focus(int(self.winId()))
         self.activateWindow()
         self.edit.setFocus()
+
+    def place(self, area):
+        """Size to fit the screen and return the top-left corner: centred, a sixth of the way down."""
+        self.resize(min(self.W, area.width()), min(self.H, area.height()))
+        return QPoint(area.x() + (area.width() - self.width()) // 2,
+                      area.y() + min(area.height() // 6, area.height() - self.height()))
 
     def refresh(self, text):
         recent = list(getattr(self.pipeline.executor, "recent", ()) or config.read_json("recent.json", []))
@@ -342,7 +389,8 @@ class Spotlight(QWidget):
                 return True
             if event.key() == Qt.Key_Tab and 0 <= self.list.currentRow() < len(self.results):
                 label, _, kind, value = self.results[self.list.currentRow()]
-                self.edit.setText(value if kind in ("example", "recent", "command") else label)
+                if value:                           # the bare "?" row has nothing to complete
+                    self.edit.setText(value if kind in ("example", "recent", "command") else label)
                 return True
             if event.key() == Qt.Key_Escape:
                 self.close_()
@@ -364,6 +412,12 @@ class Spotlight(QWidget):
         if not 0 <= row < len(self.results):
             return
         _, _, kind, value = self.results[row]
+        if kind == "ask" and not value:             # only "?" so far: wait for the question
+            return
+        if kind == "file" and not os.path.exists(value):        # moved or deleted since it was indexed
+            self.files.items = [(n, p) for n, p in self.files.items if p != value]
+            self.refresh(self.edit.text())
+            return
         if kind == "example" and (value.endswith(" ") or "  " in value):       # a template: let the user fill the blank
             self.edit.setText(value)
             self.edit.setCursorPosition(value.index("  ") + 1 if "  " in value else len(value))
