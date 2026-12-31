@@ -77,7 +77,7 @@ def test_steps_behind_a_question_wait_for_the_answer(tmp_path, monkeypatch):
             return Result(False, "Which app?", [("Code", router.act("launch", "Code", name="Code")), ("Codex", router.act("launch", "Codex", name="Codex"))])
         return Result(True, "ok")
     fake.run = run
-    p.router.names = lambda: ["code"]
+    monkeypatch.setattr(p.router, "names", lambda: ["code"])      # the router is shared between test files
     p.submit("open code")
     p.submit("type hello world")
     gate.set()

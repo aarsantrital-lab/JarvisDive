@@ -381,7 +381,9 @@ def run():
         if mic_error:
             notes.append(f"Voice is off: {mic_error}")
         if not stt.items:
-            notes.append("No Deepgram key: voice commands are off, Spotlight works")
+            from .adapters import stt_vosk
+            notes.append("No Deepgram key: using offline speech" if stt_vosk.model_path().is_dir()
+                         else "No Deepgram key: voice commands are off, Spotlight works")
         if hotkeys.failed:
             notes.append("Hotkeys in use elsewhere: " + ", ".join(hotkeys.failed))
         if notes:
