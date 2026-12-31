@@ -320,6 +320,8 @@ def run():
             windows["pomodoro"].hide()
         elif what in ("settings", "tools"):
             open_settings("tools" if what == "tools" else "appearance")
+        elif what == "restart":
+            QTimer.singleShot(800, lambda: app.exit(3))     # run.pyw starts a fresh copy when the exit code isn't 0
         elif what == "island":
             notch.shell.peek()
         elif what == "desk":

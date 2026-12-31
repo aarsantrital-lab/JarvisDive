@@ -67,3 +67,13 @@ def test_local_routes(said, action):
 def test_day_of_a_date():
     box = handy.Handy()
     assert "March" in box.do_day_of("5 march").message and box.do_day_of("tomorrow").ok and not box.do_day_of("banana").ok
+
+
+def test_restarting_jarvis_is_not_restarting_the_pc():
+    from jarvis import router
+    assert match("restart yourself").action == "restart_jarvis" and match("restart jarvis").action == "restart_jarvis"
+    assert router.exact("restart the pc").action == "restart" and match("restart the pc") is None
+    asked = []
+    box = handy.Handy()
+    box.ui_call = asked.append
+    assert box.do_restart_jarvis().ok and asked == ["restart"]

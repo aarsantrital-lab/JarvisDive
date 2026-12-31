@@ -44,6 +44,8 @@ def match(body):
     if re.fullmatch(r"(?:move|send|throw|put) (?:this|it|that|the|this window|the window) (?:window )?(?:to|on|onto) (?:the |my )?"
                     r"(?:other|next|second) (?:screen|monitor|display)", t):
         return act("other_screen", "Moving it")
+    if re.fullmatch(r"(?:restart|reload|reboot) (?:jarvis|yourself)", t):
+        return act("restart_jarvis", "Restarting")
     if re.fullmatch(r"(?:show|open|expand)(?: me)?(?: the)? (?:island|notch)", t):
         return act("island", "Opening the island")
     if x := re.fullmatch(r"(?:what|which) day (?:is|was|will (?:it )?be|falls on)(?: the)? (.+?)(?: be)?|what(?:'s| is) the (?:day|date) (?:on )?"
@@ -181,6 +183,10 @@ class Handy:
         winio.press("win+shift+right")
         moved = winio.wait_for(lambda: win32api.MonitorFromWindow(hwnd, 2) != before, 2, self.halted)
         return Result(bool(moved), "Moved to the other screen" if moved else "That window wouldn't move")
+
+    def do_restart_jarvis(self):
+        self.ui_call("restart")
+        return Result(True, "Back in a moment")
 
     def do_island(self):
         self.ui_call("island")
