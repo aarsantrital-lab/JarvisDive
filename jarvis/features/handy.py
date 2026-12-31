@@ -13,12 +13,26 @@ import win32clipboard
 from .. import winio
 from ..results import Result
 from ..router import act
+from .desktop import folder
 
 NET = r"(?:internet|network|connection|wi-?fi)"
 
 
+LEVELS = {"max": 100, "full": 100, "maximum": 100, "half": 50, "medium": 50, "min": 0, "minimum": 0, "zero": 0, "lowest": 0, "highest": 100}
+
+
 def match(body):
     t = body.lower().replace("\u2019", "'")
+    words = "|".join(LEVELS)
+    if x := re.fullmatch(rf"(?:(?:set|put|turn|make|increase|decrease)(?: the| my)? )?(?:({words}) (volume|brightness)|(volume|brightness) (?:to |at )?(?:the )?({words})|"
+                         rf"(volume|brightness) all the way (up|down))", t):
+        level, what = (x[1], x[2]) if x[1] else (x[4], x[3]) if x[3] else ("max" if x[6] == "up" else "min", x[5])
+        if what == "volume":
+            return act("volume", f"Volume {LEVELS[level]}%", level=LEVELS[level], app="")
+        return act("brightness", "Brightness", level=LEVELS[level])
+    if re.fullmatch(r"(?:open|show)(?: me)?(?: my| the)? (?:latest|last|newest|most recent|recent)(?: downloaded)? (?:download|file)(?: (?:in|from) (?:my )?downloads)?|"
+                    r"(?:open|show)(?: me)? (?:what i (?:just )?downloaded|the (?:last|latest) (?:thing|file) i downloaded)", t):
+        return act("latest_download", "Opening your last download")
     if re.fullmatch(rf"(?:check|test|diagnose|fix)(?: on)?(?: my| the)? {NET}(?: connection)?|am i (?:online|offline|connected)(?: to the {NET})?|"
                     rf"is (?:my |the )?{NET} (?:working|down|okay|ok|connected|on)|(?:why is|why's) (?:my |the )?{NET} (?:not working|down|so slow|slow)|"
                     rf"(?:(?:what(?:'s| is)) )?(?:my )?{NET} (?:name|status|signal)", t):
@@ -90,6 +104,18 @@ def diagnose(ping, dns, speech, network):
 
 
 class Handy:
+    def do_mute(self, on=True):
+        winio.set_mute(on)
+        return Result(winio.get_mute() == on, "Muted" if on else "Sound on")
+
+    def do_latest_download(self):
+        downloads = folder("downloads")
+        files = [p for p in downloads.iterdir() if p.is_file() and p.suffix.lower() not in (".tmp", ".crdownload", ".part", ".ini")] \
+            if downloads.is_dir() else []
+        if not files:
+            return Result(False, "Your Downloads folder is empty")
+        return self.do_open_path(str(max(files, key=lambda p: p.stat().st_mtime)))      # programs are only shown, never run
+
     def do_net_check(self):
         self.ui_status("Checking the internet", "")
         ping, dns, speech, network = reach(), resolves("www.google.com"), resolves("api.deepgram.com"), wifi()
@@ -129,6 +155,8 @@ class Handy:
 
 
 CATALOG = {
+    "mute": ("mute or unmute the sound", {"on": "bool"}),
+    "latest_download": ("open the newest file in Downloads", {}),
     "net_check": ("check whether the internet works and what is wrong", {}),
     "copy_answer": ("copy your last answer to the clipboard", {}),
     "other_screen": ("move the window in front to the other monitor", {}),

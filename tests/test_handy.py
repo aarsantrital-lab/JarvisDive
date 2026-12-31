@@ -23,3 +23,33 @@ def test_others_left_alone(said):
     (30, True, True, ("Home", "90%"), "fine")])
 def test_diagnosis(ping, dns, speech, network, part):
     assert part in handy.diagnose(ping, dns, speech, network)
+
+
+@pytest.mark.parametrize("said, action, level", [("max volume", "volume", 100), ("set the volume to half", "volume", 50),
+                                                 ("turn brightness all the way down", "brightness", 0), ("increase brightness to max", "brightness", 100)])
+def test_levels_by_word(said, action, level):
+    route = match(said)
+    assert route.action == action and route.args["level"] == level
+
+
+def test_unmute_never_toggles():
+    from jarvis.features import commands
+    assert commands.match("unmute").args == {"on": False} and commands.match("mute the sound").args == {"on": True}
+
+
+def test_latest_download_skips_partial_files(tmp_path, monkeypatch):
+    import os
+    for name, age in (("old.pdf", 100), ("new.txt", 10), ("half.crdownload", 1)):
+        (tmp_path / name).write_text("x")
+        os.utime(tmp_path / name, (1e9 - age, 1e9 - age))
+    monkeypatch.setattr(handy, "folder", lambda name: tmp_path)
+    opened = []
+    box = handy.Handy()
+    box.do_open_path = opened.append
+    box.do_latest_download()
+    assert opened == [str(tmp_path / "new.txt")]
+
+
+def test_open_edge_said_as_one_word():
+    from jarvis import router
+    assert router.respell("OpenEdge") == "open Edge"

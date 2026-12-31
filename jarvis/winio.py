@@ -388,6 +388,21 @@ def get_volume():
     return AudioUtilities.GetSpeakers().EndpointVolume.GetMasterVolumeLevelScalar()
 
 
+def _speakers():
+    import comtypes
+    from pycaw.pycaw import AudioUtilities
+    comtypes.CoInitialize()
+    return AudioUtilities.GetSpeakers().EndpointVolume
+
+
+def set_mute(on):
+    _speakers().SetMute(int(on), None)
+
+
+def get_mute():
+    return bool(_speakers().GetMute())
+
+
 def set_volume(fraction, processes=()):
     """Master volume, or only the sessions of the named processes. Returns the level read back, or None."""
     import comtypes

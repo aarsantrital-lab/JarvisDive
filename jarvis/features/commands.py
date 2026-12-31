@@ -127,8 +127,8 @@ def match(body):
             (r"(?:pause|resume|play|unpause|continue)(?: (?:the |this |my )?(?:music|song|video|track|it|playback))?", "playpause", "Play/pause")):
         if re.fullmatch(pattern, t):
             return act("media", say, key=key)
-    if m(r"(?:mute|unmute)(?: (?:the |my )?(?:sound|volume|audio|laptop|pc|computer|system|speakers?))?"):
-        return act("media", "Mute", key="volumemute")
+    if x := m(r"(mute|unmute)(?: (?:the |my )?(?:sound|volume|audio|laptop|pc|computer|system|speakers?))?"):
+        return act("mute", x[1].title(), on=x[1] == "mute")
     if x := m(r"(pause|resume|continue) (?:the |my )?(?:study |focus )?timer|(stop) (?:the |my )?(?:study|focus) timer"):
         x = [x[0], x[1] or x[2]]
         return act("pomodoro", "Pomodoro", command="resume" if x[1] == "continue" else x[1])

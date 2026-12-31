@@ -61,6 +61,7 @@ def respell(text):
     text = re.sub(r"(?i)\b(first|second|third|fourth|fifth|last|top) (?:ad|add|chad)\b", r"\1 chat", text)    # "chat" heard as "ad"
     text = re.sub(r"(?i)\b(youtube|instagram) dev\b", r"\1 tab", text)
     text = re.sub(r"(?i)\bto do to do\b", "to do", text)
+    text = re.sub(r"(?i)^open(?=(?:edge|chrome|brave|youtube|notepad|spotify|instagram|wikipedia)\b)", "open ", text)
     text = re.sub(r"(?i)\b(switch to (?:the )?(?:first|second|third|last)) time\b", r"\1 tab", text)
     return re.sub(r"[A-Za-z]+", fix, text)
 
@@ -252,7 +253,9 @@ def from_model(label, text):
                 return act("window", op.replace("_", " ").title(), op=op)
         return None
     if label in ("music_control", "play_music", "system_control"):
-        for pattern, key in ((r"\bunmute\b|\bmute\b", "volumemute"), (r"volume up|louder|turn it up|increase .*volume", "volumeup"),
+        if x := re.search(r"\b(unmute|mute)\b", t):
+            return act("mute", x[1].title(), on=x[1] == "mute")
+        for pattern, key in ((r"volume up|louder|turn it up|increase .*volume", "volumeup"),
                              (r"volume down|quieter|turn it down|(?:lower|decrease) .*volume", "volumedown"),
                              (r"\bnext\b|\bskip\b", "nexttrack"), (r"\bprevious\b|last (?:song|track)", "prevtrack"),
                              (r"\b(?:play|pause|resume)\b", "playpause")):
