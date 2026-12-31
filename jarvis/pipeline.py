@@ -66,6 +66,14 @@ class Pipeline:
             if getattr(self.executor, "dictating", False) and not self.pending:     # dictated words are never commands
                 return self._dictate(clause.strip(), router.TAIL.sub("", text).lower())
             if m := router.CORRECTION.match(text):
+                # "no wait... actually, one" while choosing is an answer, not a correction of the last action
+                choice = router.TAIL.sub("", text[m.end():]).lower()
+                from .features import picked_number
+                if choice and self.pending and time.monotonic() <= self.pending[2] and self._answer(choice):
+                    return
+                if choice and getattr(self.executor, "numbers", None) and (n := picked_number(choice)):
+                    self.ui.badges([])
+                    return self._enqueue(router.act("pick", f"Clicking {n}", n=n))
                 self.pending, self.prefix, self.held = None, "", None
                 text = text[m.end():]
                 change = router.TAIL.sub("", text)

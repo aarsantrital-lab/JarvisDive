@@ -337,7 +337,7 @@ class Executor(ScreenActions, Features, Games):
             if n > len(matches):
                 return Result(False, f"There are only {len(matches)} of those tabs")
             return matches[n - 1 if n > 0 else -1]
-        if len(matches) == 1:
+        if len(matches) == 1 or name and action == "switch_tab":       # switching is harmless; the reply names the tab
             return matches[0]
         return Result(False, "Which tab?", [(f"{i + 1}. {tabs[i][0][:40]}", act(action, "Tab", index=i, expect=tabs[i][0])) for i in matches[:5]])
 

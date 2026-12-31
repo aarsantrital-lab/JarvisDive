@@ -25,3 +25,20 @@ def test_home_names(said, site):
 
 def test_home_leaves_other_targets():
     assert not HOME.fullmatch("home") and not HOME.fullmatch("the logo design course")
+
+
+@pytest.mark.parametrize("said", ["how are you doing", "hey, jarvis. how are you doing"])
+def test_small_talk_stays_local(said):
+    from jarvis.features import commands
+    assert commands.match(said).action == "greet"
+
+
+def test_actually_one_answers_the_question():
+    from jarvis.pipeline import Pipeline
+    answered = []
+    fake = type("P", (), {})()
+    import threading, time
+    fake.lock, fake.executor, fake.pending = threading.RLock(), object(), ("q", [], time.monotonic() + 30)
+    fake._answer = lambda said: answered.append(said) or True
+    Pipeline.submit(fake, "Actually, one.")
+    assert answered == ["one"]

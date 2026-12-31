@@ -126,7 +126,8 @@ class Daily:
             items.append({"at": at.timestamp(), "text": what, "kind": kind, "made": made})
             config.write_json("reminders.json", sorted(items, key=lambda r: r["at"]))
         day = "" if at.date() == dt.date.today() else at.strftime(" on %a %d %b")
-        return Result(True, f"{kind.title()} set for {at.strftime('%I:%M %p').lstrip('0')}{day}: {what}")
+        note = "" if what.lower() == kind else f": {what}"
+        return Result(True, f"{kind.title()} set for {at.strftime('%I:%M %p').lstrip('0')}{day}{note}")
 
     def do_reminders(self, cancel="", every=False, made=None, confirmed=False):
         with LOCK:
@@ -149,7 +150,8 @@ class Daily:
                     return Result(False, "Which one?", [(label(r)[:48], act("reminders", "Cancelling", made=r.get("made"))) for r in kinds[:5]])
                 keep = [r for r in items if r not in kinds]
                 config.write_json("reminders.json", keep)
-                return Result(True, f"Cancelled {len(kinds)}")
+                one = f"the {kinds[0]['kind']}" if len(kinds) == 1 else f"{len(kinds)} {cancel + 's' if cancel != 'all' else 'reminders'}"
+                return Result(True, f"Cancelled {one}")
         return Result(True, f"{len(items)} pending", panel=("Reminders", rows(map(label, items)) or ["Nothing set"]))
 
     def due_reminders(self, now=None):

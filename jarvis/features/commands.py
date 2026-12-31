@@ -469,6 +469,8 @@ def match(body):
             return act("screen_note", "Taking notes from the screen")
 
     # chit-chat that should never reach a model
+    if m(r"(?:(?:hi|hey|hello)[,.]? )?(?:jarvis[,.]? )?how (?:are you(?: doing)?|is it going)(?: today)?(?:,? jarvis)?"):
+        return act("greet", "Hello")
     if m(r"(?:hi|hello|hey|good (?:morning|night|evening|afternoon))(?: jarvis| there)?"):
         return act("greet", "Hello")
     if m(r"(?:thank you|thanks|thank you so much|great|nice|cool|good job|awesome|perfect|okay|ok|alright)(?: jarvis)?"):
