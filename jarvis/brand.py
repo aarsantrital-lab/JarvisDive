@@ -1,44 +1,39 @@
 """The logo: the notch with its green dot and voice bars. `python -m jarvis.brand` redraws the pictures in docs/assets."""
-from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QLinearGradient, QPainter, QPainterPath
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QColor, QImage, QPainter
 
-from . import config, theme
-from .notch import content_width, paint_notch
+from . import config, pixel
 
-
-def backdrop(p, rect, radius):
-    fill = QLinearGradient(rect.topLeft(), rect.bottomRight())
-    fill.setColorAt(0, QColor("#14532D"))
-    fill.setColorAt(1, QColor("#07150D"))
-    shape = QPainterPath()
-    shape.addRoundedRect(rect, radius, radius)
-    p.fillPath(shape, fill)
-    p.setClipPath(shape)
+# 16x16 art: k = plum, c = cream, o = the status dot
+MARK = [
+    "..kkkkkkkkkkkk..",
+    ".kcccccccccccck.",
+    "kkcccccccccccckk",
+    "kkcccccccccccckk",
+    "kkcccccccckccckk",
+    "kkccoocckckckckk",
+    "kkcoooockckckckk",
+    "kkcoooockckckckk",
+    "kkccoocckckckckk",
+    "kkcccccccckccckk",
+    "kkkcccccccccckkk",
+    "kkkkcccccccckkkk",
+    "kkkkkkkkkkkkkkkk",
+    "kkkkkkkkkkkkkkkk",
+    ".kkkkkkkkkkkkkk.",
+    "..kkkkkkkkkkkk..",
+]
 
 
 def mark(p, size, colour="#4ADE80"):
     """Draw the logo into a size x size square."""
     p.save()
-    p.setRenderHint(QPainter.Antialiasing)
-    p.scale(size / 64, size / 64)
-    backdrop(p, QRectF(0, 0, 64, 64), 15)
-    notch = QPainterPath(QPointF(3, 0))
-    notch.lineTo(61, 0)
-    notch.lineTo(57, 28)
-    notch.quadTo(55, 42, 41, 42)
-    notch.lineTo(23, 42)
-    notch.quadTo(9, 42, 7, 28)
-    notch.closeSubpath()
-    p.fillPath(notch, QColor("#000"))
-    p.setPen(Qt.NoPen)
-    glow = QColor(colour)
-    for radius, alpha in ((11, 30), (8.5, 70), (6.5, 255)):
-        glow.setAlpha(alpha)
-        p.setBrush(glow)
-        p.drawEllipse(QPointF(21, 21), radius, radius)
-    p.setBrush(QColor("white"))
-    for i, height in enumerate((10, 20, 14, 24)):
-        p.drawRoundedRect(QRectF(34 + i * 5.6, 21 - height / 2, 3.4, height), 1.7, 1.7)
+    pixel.crisp(p)
+    cell = size // 16
+    for row, line in enumerate(MARK):
+        for col, ch in enumerate(line):
+            if ch != ".":
+                p.fillRect(col * cell, row * cell, cell, cell, {"k": pixel.INK, "c": pixel.CREAM, "o": QColor(colour)}[ch])
     p.restore()
 
 
@@ -56,23 +51,19 @@ def render():
     image = QImage(1280, 420, QImage.Format_ARGB32)
     image.fill(Qt.transparent)
     p = QPainter(image)
-    p.setRenderHint(QPainter.Antialiasing)
-    backdrop(p, QRectF(0, 0, 1280, 420), 32)
-    look = dict(theme.DEFAULTS, motion=False)
-    p.save()
-    p.scale(3.4, 3.4)
-    paint_notch(p, look, theme.build("jarvis", True, "liquid"), 1280 / 3.4, content_width("classic", "Listening", True),
-                "Listening", True, False, 0.0)
-    p.restore()
-    p.setClipping(False)
-    for text, size, colour, top, bold in (("JarvisDive", 92, "#FFFFFF", 185, True),
-                                          ("Talk to your Windows PC. It acts while you're still speaking.", 30, "#A7F3C5", 310, False)):
-        font = QFont("Segoe UI")
-        font.setPixelSize(size)
-        font.setBold(bold)
-        p.setFont(font)
-        p.setPen(QColor(colour))
-        p.drawText(QRectF(0, top, 1280, size * 1.35), Qt.AlignHCenter | Qt.AlignTop, text)
+    pixel.crisp(p)
+    pixel.box(p, QRect(8, 8, 1256, 396), pixel.CREAM, u=8)
+    # the pixel notch, listening
+    pixel.box(p, QRect(400, 8, 480, 104), pixel.INK, u=8, shadow=False)
+    p.fillRect(400, 8, 480, 32, pixel.INK)
+    for rect in (QRect(448, 40, 16, 32), QRect(440, 48, 32, 16)):
+        p.fillRect(rect, pixel.LEAF)
+    pixel.text(p, 496, 42, "listening", 4, pixel.CREAM)
+    for i, height in enumerate((24, 48, 32, 56)):
+        p.fillRect(744 + i * 24, 56 - height // 2, 12, height, pixel.CREAM)
+    pixel.text(p, 646, 184, "jarvisdive", 14, pixel.GOLD, "center")
+    pixel.text(p, 640, 178, "jarvisdive", 14, pixel.INK, "center")
+    pixel.text(p, 640, 320, "talk to your windows pc. it acts while you're still speaking.", 3, pixel.INK, "center")
     p.end()
     image.save(str(out / "banner.png"))
 
