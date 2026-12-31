@@ -38,6 +38,10 @@ PAGE_KEYS = [
     (r"save (?:this|the) page", "ctrl+s", "Save page"),
     (r"(?:open|show)(?: my| the)? bookmarks", "ctrl+shift+o", "Bookmarks"),
     (r"(?:play )?(?:the )?previous video", "alt+left", "Previous video"),
+    (r"(?:open )?(?:the )?run(?: dialog| box| window)", "win+r", "Run"),
+    (r"(?:go to|focus|select|highlight)(?: the)? (?:address|url) bar", "ctrl+l", "Address bar"),
+    (r"(?:open )?find (?:in|on) (?:the |this )?page|(?:open )?(?:the )?find bar", "ctrl+f", "Find"),
+    (r"delete (?:the )?(?:last|previous) word", "ctrl+backspace", "Deleted a word"),
 ]
 
 MONEY = r"(?:rs\.? |npr |rupees )?([\d,]+)(?: rupees| rs)?"
@@ -189,7 +193,7 @@ def match(body):
         return act("reminders", "Reminders")
     if x := m(r"(?:cancel|delete|clear|remove|turn off)( all)?(?: of)?(?: my| the)?( all)?(?: of)?(?: my)? (reminder|timer|alarm)(s)?(?: (?:for|at) .+)?"):
         return act("reminders", "Cancelling", cancel=x[3], every=bool(x[1] or x[2] or x[4]))
-    if x := m(r"(?:set|start|create|put)(?: a| an)? (timer|alarm)(?: for| of)? (.+)") or m(r"(timer|alarm) (?:for )?(.+)"):
+    if x := m(r"(?:set|start|create|put)(?: a| an)?(?: study| work| break| quick| tea| egg| gym| nap)? (timer|alarm)(?: for| of)? (.+)") or m(r"(timer|alarm) (?:for )?(.+)"):
         rest = digits(orig(x, 2))
         if re.fullmatch(rf"(?:{NUM} {UNIT}(?: and |,? )?)+", rest, re.I):
             rest = "in " + rest

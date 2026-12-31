@@ -53,3 +53,17 @@ def test_latest_download_skips_partial_files(tmp_path, monkeypatch):
 def test_open_edge_said_as_one_word():
     from jarvis import router
     assert router.respell("OpenEdge") == "open Edge"
+
+
+@pytest.mark.parametrize("said, action", [("what day is 5 march", "day_of"), ("what is the date tomorrow", "day_of"), ("what did i do today", "history"),
+                                          ("pause everything", "media"), ("copy everything", "copy_all"), ("open my email", "open_url"),
+                                          ("what is eating my cpu", "diagnose"), ("turn on bluetooth", "settings_page"), ("open the run dialog", "press_key"),
+                                          ("go to the address bar", "press_key"), ("delete the last word", "press_key"),
+                                          ("set a study timer for 45 minutes", "remind")])
+def test_local_routes(said, action):
+    assert match(said).action == action
+
+
+def test_day_of_a_date():
+    box = handy.Handy()
+    assert "March" in box.do_day_of("5 march").message and box.do_day_of("tomorrow").ok and not box.do_day_of("banana").ok

@@ -1,5 +1,6 @@
 """Small daily helpers: an internet check that says what is wrong, copying the last answer, sending a window to
 the other screen and opening the island by voice. All local."""
+import datetime as dt
 import html
 import re
 import socket
@@ -13,7 +14,8 @@ import win32clipboard
 from .. import winio
 from ..results import Result
 from ..router import act
-from .desktop import folder
+from .desktop import PAGES, folder
+from .tools import target_date
 
 NET = r"(?:internet|network|connection|wi-?fi)"
 
@@ -44,6 +46,23 @@ def match(body):
         return act("other_screen", "Moving it")
     if re.fullmatch(r"(?:show|open|expand)(?: me)?(?: the)? (?:island|notch)", t):
         return act("island", "Opening the island")
+    if x := re.fullmatch(r"(?:what|which) day (?:is|was|will (?:it )?be|falls on)(?: the)? (.+?)(?: be)?|what(?:'s| is) the (?:day|date) (?:on )?"
+                         r"(tomorrow|yesterday|day after tomorrow)|what(?:'s| is) (tomorrow|yesterday)(?:'s)? (?:date|day)", t):
+        when = (x[1] or x[2] or x[3]).strip()
+        if when not in ("it", "today", "it today"):
+            return act("day_of", "Checking the date", when=when)
+    if re.fullmatch(r"what did i do today|(?:show )?(?:my )?(?:activity|actions)(?: today)?", t):
+        return act("history", "History")
+    if re.fullmatch(r"pause (?:everything|all(?: of it)?|whatever is playing)", t):
+        return act("media", "Pause", key="playpause")
+    if re.fullmatch(r"copy (?:everything|it all|all(?: of)?(?: the| this)? text)|select all (?:and|then) copy(?: it)?", t):
+        return act("copy_all", "Copying everything")
+    if re.fullmatch(r"(?:open|check|go to)(?: my)? (?:email|e-mail|mail|gmail|inbox)", t) and not t.startswith("check"):
+        return act("open_url", "Opening your mail", url="mail.google.com")
+    if re.fullmatch(r"what(?:'s| is) (?:eating|using|hogging)(?: up)?(?: all)?(?: my| the)? (?:cpu|ram|memory)", t):
+        return act("diagnose", "Checking the laptop")
+    if re.fullmatch(r"(?:turn (?:on|off) |toggle )(?:the |my )?bluetooth", t):
+        return act("settings_page", "Bluetooth settings", page="bluetooth")
     return None
 
 
@@ -104,6 +123,20 @@ def diagnose(ping, dns, speech, network):
 
 
 class Handy:
+    def do_day_of(self, when):
+        today = dt.date.today()
+        when = when.lower()
+        date = today + dt.timedelta(days={"yesterday": -1, "day after tomorrow": 2}[when]) if when in ("yesterday", "day after tomorrow") \
+            else target_date(when, today)
+        if not date:
+            return Result(False, f"I don't know which date {when} is")
+        return Result(True, f"{date:%A}, {date.day} {date:%B %Y}")
+
+    def do_copy_all(self):
+        winio.press("ctrl+a")
+        winio.press("ctrl+c")
+        return Result(True, "Copied everything")
+
     def do_mute(self, on=True):
         winio.set_mute(on)
         return Result(winio.get_mute() == on, "Muted" if on else "Sound on")
@@ -156,6 +189,8 @@ class Handy:
 
 CATALOG = {
     "mute": ("mute or unmute the sound", {"on": "bool"}),
+    "day_of": ("which weekday a date falls on", {"when": "str"}),
+    "copy_all": ("select all and copy", {}),
     "latest_download": ("open the newest file in Downloads", {}),
     "net_check": ("check whether the internet works and what is wrong", {}),
     "copy_answer": ("copy your last answer to the clipboard", {}),
