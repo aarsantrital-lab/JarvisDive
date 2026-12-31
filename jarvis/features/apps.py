@@ -112,6 +112,9 @@ class Apps:
         hwnd = self.window()
         if not hwnd:
             return Result(False, "No window to look at")
+        query = getattr(self, "last_query", "")
+        if kind == "result" and query and winio.title(hwnd).lower().startswith(f"{query.lower()} - wikipedia"):
+            return Result(True, "That search went straight to the article")
         if kind == "song" and winio.process_name(hwnd) == "spotify.exe" and (played := self._play_track(hwnd, n)):
             return played
         items = self._items(hwnd, kind)

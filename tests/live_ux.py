@@ -98,6 +98,9 @@ def said(part):
 
 
 def main(parts):
+    if os.environ.get('UX_LOG'):
+        import logging
+        logging.basicConfig(level=logging.INFO, format='LOG %(name)s %(message)s')
     browser = guard.Browser("https://www.youtube.com/watch?v=aqz-KE-bpKQ", mark="YouTube")
     real_startfile = os.startfile
 
@@ -121,6 +124,7 @@ def main(parts):
             check("logo goes home", said("home") and "big buck" not in winio.title(browser.hwnd).lower(), winio.title(browser.hwnd)[:60])
         if "wiki" in parts:
             utter("open Wikipedia and search for Iron Man and click the first result", 8)
+            print((config.DATA / 'history.jsonl').read_text(encoding='utf-8')[-900:])
             title = winio.title(winio.foreground())
             check("wikipedia iron man", "iron man" in title.lower() and "search results" not in title.lower(), title[:60])
     finally:

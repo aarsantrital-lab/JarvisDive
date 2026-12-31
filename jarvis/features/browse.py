@@ -69,9 +69,14 @@ class Browse:
         winio.press("ctrl+a")
         if not winio.type_text(query, self.halted):
             self.check()
-        before = winio.title(hwnd), winio.snapshot(hwnd)
+        def place():
+            return winio.title(hwnd), winio.address_bar(hwnd)
+        before = place()
         winio.press("enter")
-        self.wait(lambda: (winio.title(hwnd), winio.snapshot(hwnd)) != before, 3)
+        # pixels also change when a suggestion list drops down; only a new address or title means it searched
+        if not self.wait(lambda: place() != before, 4):
+            return False
+        winio.wait_for(lambda: False, 0.8, self.halted)         # let the results draw before the next command
         return True
 
     # Instagram messages
