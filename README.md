@@ -1,6 +1,8 @@
 <div align="center">
 
-<img src="docs/assets/banner-pixel.png" alt="JarvisDive: talk to your Windows PC. It acts while you're still speaking." width="760">
+<a href="docs/assets/demo.mp4"><img src="docs/assets/demo.webp" alt="JarvisDive demo video: say hey jarvis, and it acts while you are still speaking" width="860"></a>
+
+<sub><a href="docs/assets/demo.mp4">Watch with sound</a></sub>
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-4ADE80)](LICENSE)
 ![Platform: Windows 10 and 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
@@ -217,7 +219,7 @@ In hands-free mode, speech that doesn't sound like a command is ignored.
 - [ ] Better offline accuracy for names
 - [ ] Nepali voice commands
 - [ ] Publish the clause model's training notebook
-- [ ] Demo video
+- [x] Demo video
 
 ## Contributing
 
