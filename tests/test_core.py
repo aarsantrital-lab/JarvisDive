@@ -194,6 +194,8 @@ def test_close_app_never_closes_a_browser_for_a_tab_title(monkeypatch):
     import types
     import psutil        # the answer must not depend on whether Spotify is running here
     monkeypatch.setattr(psutil, "process_iter", lambda *_: [types.SimpleNamespace(info={"name": "Spotify.exe"})])
+    monkeypatch.setattr(executor.Executor, "window", lambda self: None)         # never read the real desktop
+    monkeypatch.setattr(executor.Executor, "browser", lambda self: None)
     result = ex.run("close_app", {"name": "spotify"})
     assert not result.ok and "open" in result.message
 

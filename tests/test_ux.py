@@ -49,3 +49,11 @@ def test_actually_one_answers_the_question():
                                           ("say that again", "say_again"), ("save this page", "press_key"), ("open file explorer", "press_key")])
 def test_everyday_requests_stay_local(said, action):
     assert match(said).action == action
+
+
+def test_overheard_words_cannot_start_a_game():
+    from jarvis import planner
+    reply = {"steps": [{"action": "2048", "args": {"command": "start"}}]}
+    with pytest.raises(planner.PlanError):
+        planner.validate(reply, "48 game", set())
+    assert planner.validate(reply, "play 2048 for me", set())[0] == "steps"

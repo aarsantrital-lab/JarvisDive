@@ -72,6 +72,8 @@ def validate(reply, goal, known_hosts, controls=()):
             continue
         if action in ("shutdown", "restart", "sleep") and not re.search(r"shut ?down|shut (?:the |my |this )?(?:pc|computer|laptop) down|power off|restart|reboot|sleep|turn (?:off (?:the |my |this )?(?:pc|computer|laptop)|(?:the |my |this )?(?:pc|computer|laptop) off)", goal, re.I):
             raise PlanError("that wasn't asked for")
+        if action in ("chess", "2048") and not re.search(r"(?i)\b(play|chess|2,?048|resume|continue)\b", goal):
+            raise PlanError("that wasn't asked for")          # overheard words must not start a game that takes the mouse
         if action == "terminal" and not re.search(r"\b(run|terminal|command|powershell|execute|install|git|pip|npm|python)\b", goal, re.I):
             raise PlanError("that wasn't asked for")
         if action == "read_aloud" and not re.search(r"(?i)\b(read|speak|say|aloud|out loud|tell me)\b", goal):

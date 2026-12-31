@@ -216,7 +216,7 @@ class ScreenActions:
             except (PlanError, ValueError, RuntimeError, KeyError, TypeError, OSError) as e:
                 log.warning("plan step failed: %s", e)
                 if replans >= 1 or "all planner adapters failed" in str(e):
-                    reason = "I couldn't reach the planner. Check the internet" if "adapters failed" in str(e) else f"Couldn't finish: {e}"
+                    reason = "I couldn't reach the planner. Check the internet" if "adapters failed" in str(e) else str(e)
                     return Result(False, reason[:160])
                 replans, last, steps = replans + 1, clean(str(e), bool(OTP_CONTEXT.search(str(e))))[:200], None
 

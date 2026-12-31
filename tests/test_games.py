@@ -592,13 +592,8 @@ def test_other_phrases_are_left_alone(said):
 
 
 def test_catalog_never_passes_confirmed():
-    catalog.CATALOG.update(games.CATALOG)
-    try:
-        assert catalog.clean_args("chess", {"command": "start", "confirmed": True, "elo": "1500"}) == {"command": "start", "elo": 1500}
-        assert catalog.clean_args("2048", {"command": "stop"}) == {"command": "stop"}
-    finally:
-        for name in games.CATALOG:
-            catalog.CATALOG.pop(name, None)
+    assert catalog.clean_args("chess", {"command": "start", "confirmed": True, "elo": "1500"}) == {"command": "start", "elo": 1500}
+    assert catalog.clean_args("2048", {"command": "stop"}) == {"command": "stop"}       # merged by catalog.py; don't remove it
 
 
 # drawing 2048 -------------------------------------------------------------------------------------------------------
