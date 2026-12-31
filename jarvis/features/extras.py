@@ -3,6 +3,7 @@ import datetime as dt
 import html
 import json
 import re
+import threading
 import time
 
 import requests
@@ -40,6 +41,34 @@ def rates():
             if "rates" not in cache:
                 raise RuntimeError("I couldn't fetch exchange rates")
     return cache["rates"]
+
+
+def undo_list(name, before, after):
+    """A function that takes back the change from before to after, keeping whatever was edited since."""
+    added = [x for x in after if x not in before]
+    removed = [x for x in before if x not in after]
+
+    def undo():
+        items = config.read_json(name, [])
+        for new, old in zip(added, removed):                # changed in place, e.g. marked done
+            items = [old if x == new else x for x in items]
+        items = [x for x in items if x not in added[len(removed):]] + removed[len(added):]
+        config.write_json(name, items)
+    return undo
+
+
+def convert_money_cached(amount, source, target):
+    """For as-you-type: today's saved rates or None, fetching them in the background."""
+    cache = config.read_json("rates.json", {})
+    if time.time() - cache.get("t", 0) > 86400 and not any(t.name == "rates" for t in threading.enumerate()):
+        def fetch():
+            try:
+                rates()
+            except RuntimeError:
+                pass
+        threading.Thread(target=fetch, name="rates", daemon=True).start()
+    table = cache.get("rates")
+    return f"{amount:,.2f} {source} = {amount / table[source] * table[target]:,.2f} {target}" if table and source in table and target in table else None
 
 
 def convert_money(amount, source, target):
@@ -99,8 +128,10 @@ class Extras:
             if not result.ok:
                 return
             if action in files:
-                empty = {} if action == "khata_budget" else []
-                self.remember_undo(action.replace("_", " "), lambda: config.write_json(files[action], saved if saved is not None else empty))
+                if action == "khata_budget":
+                    self.remember_undo("khata budget", lambda: config.write_json(files[action], saved if saved is not None else {}))
+                else:
+                    self.remember_undo(action.replace("_", " "), undo_list(files[action], saved or [], config.read_json(files[action], [])))
             elif action in ("draw", "draw_text", "save_file", "save_dialog", "send", "terminal", "dialog_button", "fill_form", "mail_draft"):
                 what = action.replace("_", " ")
                 self.remember_undo(what, lambda: f"I can't undo a {what}. Use Ctrl+Z in that app if it offers it")
@@ -126,7 +157,8 @@ class Extras:
                 other = "down" if args["where"] == "up" else "up"
                 self.remember_undo("scrolling", lambda: self.do_scroll(other))
             elif action == "note":
-                self.remember_undo("that note", lambda: config.write_json("notes.json", notes("notes.json")[:-1]))
+                items = notes("notes.json")
+                self.remember_undo("that note", undo_list("notes.json", items[:-1], items))
             elif action == "khata_add":
                 self.remember_undo("that khata entry", self.do_khata_undo)
             elif action == "remind":

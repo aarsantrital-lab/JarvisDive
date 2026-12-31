@@ -18,6 +18,22 @@ UNIT = r"(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?)"
 CLOCK = r"(\d{1,2})(?:[: ](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?"
 
 
+SHORT = {"jan": "january", "feb": "february", "mar": "march", "apr": "april", "jun": "june", "jul": "july", "aug": "august",
+         "sep": "september", "sept": "september", "oct": "october", "nov": "november", "dec": "december"}
+
+
+def spoken(text):
+    """Spoken time words as figures: 'an hour and a half', 'two and a half minutes', 'half past six', '5 mar'."""
+    t = digits(text)
+    t = re.sub(r"(?i)\b(?:an?|1) hour and a half\b", "1.5 hours", t)
+    t = re.sub(r"(?i)\b(\d+) and a half (hour|minute)s?\b", lambda m: f"{int(m[1]) + 0.5} {m[2]}s", t)
+    t = re.sub(r"(?i)\b(\d+) (hour|minute)s? and a half\b", lambda m: f"{int(m[1]) + 0.5} {m[2]}s", t)
+    t = re.sub(r"(?i)\bhalf past (\d{1,2})\b", r"\1:30", t)
+    short = "|".join(SHORT)
+    t = re.sub(rf"(?i)\b(\d{{1,2}}(?:st|nd|rd|th)?) ({short})\b", lambda m: f"{m[1]} {SHORT[m[2].lower()]}", t)
+    return re.sub(rf"(?i)\bon ({short}) (\d{{1,2}})", lambda m: f"on {SHORT[m[1].lower()]} {m[2]}", t)
+
+
 def duration(text):
     """Seconds in '1 hour and 30 minutes', or None."""
     total = 0
@@ -32,7 +48,7 @@ MONTHS = "january february march april may june july august september october no
 DAY = (rf"(?:(?:on |this |next )?(?:{DAYS.replace(' ', '|')})|day after tomorrow|tomorrow(?: (?:morning|afternoon|evening|night))?|"
        rf"today|tonight|this (?:morning|afternoon|evening)|"
        rf"on (?:the )?\d{{1,2}}(?:st|nd|rd|th)?(?: (?:of )?(?:{MONTHS.replace(' ', '|')}))?|on (?:{MONTHS.replace(' ', '|')}) \d{{1,2}}(?:st|nd|rd|th)?)")
-PARTS = {"morning": 9, "afternoon": 14, "evening": 18, "night": 21, "tonight": 20}
+PARTS = {"tonight": 20, "morning": 9, "afternoon": 14, "evening": 18, "night": 21}      # "tonight" before "night"
 
 
 def _day(phrase, today):
@@ -90,8 +106,8 @@ def when(text, now=None):
         hour, minute, half = 9, 0, "fixed"
     target = dt.datetime.combine(date or now.date(), dt.time(hour, minute))
     if target <= now:
-        if date and date > now.date():
-            return None, text
+        if day and date and not (not half and hour < 12 and target + dt.timedelta(hours=12) > now):
+            return None, text                       # a named day whose time has gone: ask, don't move it
         if not half and hour < 12 and target + dt.timedelta(hours=12) > now:
             target += dt.timedelta(hours=12)        # "at 5" said at 3 pm means 5 pm
         else:
@@ -117,10 +133,10 @@ def rows(items):
 class Daily:
     # reminders
     def do_remind(self, text, kind="reminder"):
-        at, what = when(digits(text))
+        at, what = when(spoken(text))
         if not at:
             def then(said):
-                said = digits(said.strip(" .?!"))
+                said = spoken(said.strip(" .?!"))
                 if not re.match(r"(?i)(?:in|at|on|after|tomorrow|tonight|today|next)\b", said):
                     said = ("at " if re.search(r"(?i)\b[ap]\.?m\b|o'clock|\d:\d", said) else "in ") + said
                 return act("remind", f"Setting {kind}", text=f"{text} {re.sub(r'(?i)^after ', 'in ', said)}".strip(), kind=kind)

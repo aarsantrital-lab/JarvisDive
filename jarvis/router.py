@@ -124,7 +124,7 @@ def exact(text):
         return act("restart", "Restart the PC", confirm=True)
     if m(r"(?:cancel|stop|abort)(?: the)? (?:shut ?down|restart|reboot)"):
         return Route("cancel", say="Stopped")
-    if re.search(r"\bshut ?down\b|\breboot\b|\bpower off\b", t) and not m(r"(?:type|write|search|google|how|what|why|when)\b.*"):
+    if re.search(r"\bshut ?down\b|\breboot\b|\bpower off\b", t) and not re.search(r"\b(?:in|at|after|tomorrow|tonight|later)\b", t) and not m(r"(?:type|write|search|google|how|what|why|when)\b.*"):
         return Route("ask", say="Did you mean shut down the PC?", options=[("Shut down", act("shutdown", "Shut down the PC", confirm=True))])
     if m(rf"lock{PC}|lock (?:the )?screen"):
         return act("lock", "Locking")

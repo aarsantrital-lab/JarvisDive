@@ -2,10 +2,9 @@
 import re
 
 from ..router import ORDINAL, ordinal, act
-from ..text import digits
 from .apps import Apps
 from .browse import Browse
-from .daily import NUM, UNIT, Daily, when
+from .daily import NUM, UNIT, Daily, spoken, when
 from .desktop import FOLDERS, PAGES, Desktop, field_for
 from .draw import Draw
 from .extras import Extras, parse_money
@@ -194,7 +193,7 @@ def match(body):
     if x := m(r"(?:cancel|delete|clear|remove|turn off)( all)?(?: of)?(?: my| the)?( all)?(?: of)?(?: my)? (reminder|timer|alarm)(s)?(?: (?:for|at) .+)?"):
         return act("reminders", "Cancelling", cancel=x[3], every=bool(x[1] or x[2] or x[4]))
     if x := m(r"(?:set|start|create|put)(?: a| an)?(?: study| work| break| quick| tea| egg| gym| nap)? (timer|alarm)(?: for| of)? (.+)") or m(r"(timer|alarm) (?:for )?(.+)"):
-        rest = digits(orig(x, 2))
+        rest = spoken(orig(x, 2))
         if re.fullmatch(rf"(?:{NUM} {UNIT}(?: and |,? )?)+", rest, re.I):
             rest = "in " + rest
         elif x[1] == "alarm" and re.match(r"\d", rest):

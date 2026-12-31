@@ -125,6 +125,8 @@ class Web:
             pages.append((winio.title(hwnd), self.front_text()))
         else:
             tabs = winio.tabs(hwnd)
+            if not tabs:
+                return Result(False, "I can't see any browser tabs")
             start = winio.title(hwnd)
             original = next((i for i, (name, _) in enumerate(tabs) if start.startswith(name[:25])), 0)
             try:

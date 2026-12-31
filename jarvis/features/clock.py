@@ -14,7 +14,7 @@ import winreg
 from .. import config, winio
 from ..results import Result
 from ..router import act
-from .daily import CLOCK, LOCK, NUM, UNIT, duration, when
+from .daily import CLOCK, LOCK, NUM, UNIT, duration, spoken, when
 from .learn import parse_date
 
 PAUSED = 4_000_000_000.0                    # "not due": a paused timer keeps its remaining seconds in "left"
@@ -194,7 +194,8 @@ class Clock:
         if not due or not command:
             return Result(False, "When should I do that?")
         self._add(at=due.timestamp(), text=command, kind="task", run=command)
-        return Result(True, f"At {clock_time(due.timestamp())} I'll {command}"[:110])
+        ask = "I'll ask before I" if re.match(r"(?i)(?:restart|sleep|shut)", command) else "I'll"
+        return Result(True, f"At {clock_time(due.timestamp())} {ask} {command}"[:110])
 
     def do_shutdown_in(self, minutes, confirmed=False):
         minutes = float(minutes)
@@ -367,6 +368,8 @@ def match(body):
     """body: a normalized clause without trailing punctuation. Returns a Route or None."""
     body = body.replace("\u2019", "'")
     t = body.lower()
+    if re.search(r"shut ?down|turn off|power off", t) and (spelled := spoken(t)) != t:     # "in forty minutes"
+        body = t = spelled
 
     def m(*patterns):
         return next((x for p in patterns if (x := re.fullmatch(p, t))), None)
@@ -390,7 +393,7 @@ def match(body):
     if x := m(r"(?:give me |add )?(?P<n>\d+) more (?P<u>minutes?|mins?|hours?)"):
         return act("timer", "Adding time", command="extend", seconds=int(duration(f"{x['n']} {x['u']}")))
     if x := m(r"snooze(?: (?:it|the alarm|that))?(?: for (?P<d>.+))?"):
-        seconds = duration(x["d"]) if x["d"] else 300
+        seconds = duration(spoken(x["d"])) if x["d"] else 300
         return act("ring", "Snoozing", command="snooze", minutes=round((seconds or 300) / 60, 1))
     if m(r"(?:stop|silence|shut off|quiet|dismiss)(?: the| this| that)? (?:alarm|ringing)(?: ringing| sound)?|i'?m (?:up|awake)|shut up (?:the )?alarm"):
         return act("ring", "Stopping", command="stop")
@@ -416,6 +419,10 @@ def match(body):
     if x := m(rf"(?:shut ?down|turn off)(?: the| my)?(?: pc| computer| laptop)? (?:in|after) (?P<d>{SPAN})",
               rf"(?:in|after) (?P<d>{SPAN})[, ]+(?:shut ?down|turn off)(?: the| my)?(?: pc| computer| laptop)?"):
         return act("shutdown_in", "Scheduling shutdown", minutes=round(duration(x["d"]) / 60, 1))
+    if x := m(rf"(?:shut ?down|turn off|power off)(?: the| my)?(?: pc| computer| laptop)? at (?P<t>{CLOCK})"):
+        due, _ = when(f"at {x['t']}")
+        if due:
+            return act("shutdown_in", "Scheduling shutdown", minutes=round((due - dt.datetime.now()).total_seconds() / 60))
     if m(r"(?:cancel|stop|abort)(?: the)? (?:scheduled )?(?:shut ?down|restart)"):
         return act("cancel_shutdown", "Cancelling")
     if not re.search(r"\b(?:timer|alarm|reminder|remind)\b", t):
