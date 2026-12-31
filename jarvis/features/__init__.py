@@ -13,14 +13,14 @@ from .learn import Learn
 from .look import Look
 from . import clock, look, tools
 from .mail import Mail
-from . import memory
+from . import handy, memory
 from .organize import Organize
 from .pick import LIST_WORDS, NUMBERS, Pick
 from .study import Study
 from .web import Web
 
 
-class Features(clock.Clock, tools.Tools, Look, Browse, Daily, Web, Mail, Desktop, Extras, Pick, Study, Apps, Draw, Learn, Organize, memory.Memory):
+class Features(clock.Clock, tools.Tools, Look, Browse, Daily, Web, Mail, Desktop, Extras, Pick, Study, Apps, Draw, Learn, Organize, memory.Memory, handy.Handy):
     dictating = False
     recent = ()         # last clauses that ran, for "save that as a routine"
 
@@ -49,7 +49,7 @@ def match(body):
     """body: a normalized clause without trailing punctuation. Returns a Route or None."""
     body = body.replace("\u2019", "'")
     t = body.lower()
-    if route := clock.match(body) or tools.match(body) or look.match(body) or memory.match(body):
+    if route := clock.match(body) or tools.match(body) or look.match(body) or memory.match(body) or handy.match(body):
         return route
 
     def m(pattern):

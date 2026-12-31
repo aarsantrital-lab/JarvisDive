@@ -125,6 +125,9 @@ CATALOG.update(_GAMES)
 from .features.clock import CATALOG as _CLOCK       # noqa: E402
 
 CATALOG.update(_CLOCK)
+from .features.handy import CATALOG as _HANDY       # noqa: E402
+
+CATALOG.update(_HANDY)
 
 # These always wait for the user's yes, whoever asked for them.
 CONFIRM = {"shutdown": "Shut down the PC", "restart": "Restart the PC", "sleep": "Put the PC to sleep",

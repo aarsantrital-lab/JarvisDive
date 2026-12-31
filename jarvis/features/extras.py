@@ -59,6 +59,7 @@ HELP = [
     ("Music and sound", "play … on Spotify · pause · set volume to 30% · what's playing"),
     ("Everyday", "set a timer for 5 minutes · take a note … · I spent 300 on lunch · check my email · why is my laptop slow"),
     ("Follow-ups", "close it · the second one · undo that · no wait, tomorrow"),
+    ("Handy", "check my internet \u00b7 copy that answer \u00b7 move this to the other screen \u00b7 show the island"),
     ("Memory", "remember that my bus is number 7 · what do you know about me · forget about my bus"),
     ("Your own", "when I say work time, open notepad and open spotify · save the last 2 commands as study routine"),
     ("Can't say a name?", "show chats \u00b7 show numbers \u00b7 then say the number \u00b7 open the first chat"),

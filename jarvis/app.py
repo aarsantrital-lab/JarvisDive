@@ -320,6 +320,8 @@ def run():
             windows["pomodoro"].hide()
         elif what in ("settings", "tools"):
             open_settings("tools" if what == "tools" else "appearance")
+        elif what == "island":
+            notch.shell.peek()
         elif what == "desk":
             if "desk" not in windows or not windows["desk"].isVisible():
                 windows["desk"] = Desk(executor)
