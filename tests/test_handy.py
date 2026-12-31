@@ -60,7 +60,7 @@ def test_open_edge_said_as_one_word():
                                           ("what is eating my cpu", "diagnose"), ("turn on bluetooth", "settings_page"), ("open the run dialog", "press_key"),
                                           ("go to the address bar", "press_key"), ("delete the last word", "press_key"),
                                           ("set a study timer for 45 minutes", "remind"), ("duplicate this tab", "duplicate_tab"),
-                                          ("read my screen", "explain_screen"), ("zoom to 100%", "press_key"), ("reset zoom", "press_key")])
+                                          ("read my screen", "explain_screen"), ("zoom to 100%", "press_key"), ("reset zoom", "press_key"), ("restart the song", "media")])
 def test_local_routes(said, action):
     assert match(said).action == action
 

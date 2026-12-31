@@ -29,6 +29,8 @@ def match(body):
                          r" by (\d{1,3}) ?(?:%|percent)?", t):
         down = (x[1] or x[2]) in ("down", "decrease", "reduce", "lower")
         return act("brightness", "Brightness", step=-int(x[3]) if down else int(x[3]))
+    if re.fullmatch(r"(?:restart|replay|start over)(?: the| this)? (?:song|track)(?: again| from the (?:start|beginning))?", t):
+        return act("media", "Restarting the song", key="prevtrack")          # players go to the start of the current one first
     words = "|".join(LEVELS)
     if x := re.fullmatch(rf"(?:(?:set|put|turn|make|increase|decrease)(?: the| my)? )?(?:({words}) (volume|brightness)|(volume|brightness) (?:to |at )?(?:the )?({words})|"
                          rf"(volume|brightness) all the way (up|down))", t):
