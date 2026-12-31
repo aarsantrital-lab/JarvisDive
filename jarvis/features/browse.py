@@ -5,7 +5,7 @@ import urllib.parse
 
 import psutil
 
-from .. import winio
+from .. import config, winio
 from ..results import Result
 from ..router import act
 from .pick import alike, list_rows, page_elements, row_title
@@ -224,6 +224,48 @@ class Browse:
         if undo:
             found = [e for e in found if e.name.lower() == "unlike"] or found      # YouTube's button keeps one name and toggles
         return self.click_at("Unlike" if undo else "Like", max(found, key=lambda e: e.rect[2] * e.rect[3]).center)
+
+    def do_youtube_key(self, keys, label):
+        """A player shortcut. Only with YouTube in front: anywhere else the letter would be typed."""
+        hwnd = self.window()
+        if not hwnd or winio.process_name(hwnd) not in winio.BROWSERS or "youtube" not in winio.title(hwnd).lower() \
+                or (winio.focused_name() or "").lower().startswith(("edit", "combobox")):
+            return Result(False, "Open a YouTube video first")
+        winio.press(keys)
+        return Result(True, label)
+
+    def do_copy_url(self):
+        import win32clipboard
+        hwnd = self._front_browser()
+        address = winio.address_bar(hwnd) if hwnd else ""
+        if not address:
+            return Result(False, "I couldn't read the address")
+        address = address if "://" in address else "https://" + address
+        win32clipboard.OpenClipboard()
+        try:
+            win32clipboard.EmptyClipboard()
+            win32clipboard.SetClipboardText(address, win32clipboard.CF_UNICODETEXT)
+        finally:
+            win32clipboard.CloseClipboard()
+        return Result(True, "Link copied")
+
+    def do_site_home(self):
+        hwnd = self._front_browser()
+        if not hwnd or not self._go_home(hwnd, "home"):
+            return Result(False, "No website to go home on")
+        return Result(True, "Went to the home page")
+
+    def do_say_again(self):
+        import json
+        try:
+            lines = (config.DATA / "history.jsonl").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        for line in reversed(lines):
+            entry = json.loads(line)
+            if entry.get("message") and entry.get("action") != "say_again":
+                return Result(True, entry["message"])
+        return Result(True, "I haven't said anything yet")
 
     def youtube_volume(self, level):
         """Set the YouTube player's own slider and read it back. None when there is no player to drive."""

@@ -42,3 +42,10 @@ def test_actually_one_answers_the_question():
     fake._answer = lambda said: answered.append(said) or True
     Pipeline.submit(fake, "Actually, one.")
     assert answered == ["one"]
+
+
+@pytest.mark.parametrize("said, action", [("turn on captions", "youtube_key"), ("skip forward 10 seconds", "youtube_key"), ("next video", "youtube_key"),
+                                          ("open my subscriptions", "open_url"), ("copy the url", "copy_url"), ("go to the home page", "site_home"),
+                                          ("say that again", "say_again"), ("save this page", "press_key"), ("open file explorer", "press_key")])
+def test_everyday_requests_stay_local(said, action):
+    assert match(said).action == action

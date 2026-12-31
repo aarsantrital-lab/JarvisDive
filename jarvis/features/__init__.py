@@ -24,6 +24,21 @@ class Features(clock.Clock, tools.Tools, Look, Browse, Daily, Web, Mail, Desktop
     recent = ()         # last clauses that ran, for "save that as a routine"
 
 
+YOUTUBE = [        # the player's own shortcuts
+    (r"(?:turn (?:on|off) |toggle |show |hide |enable |disable )(?:the )?(?:captions|subtitles)", "c", "Captions toggled"),
+    (r"speed (?:it |the video )?up|speed up (?:the )?video|play (?:it |the video )?faster", "shift+.", "Faster"),
+    (r"slow (?:it |the video )?down|slow down (?:the )?video|play (?:it |the video )?slower", "shift+,", "Slower"),
+    (r"(?:skip|jump|go) (?:forward|ahead)(?: (?:10|ten) seconds)?", "l", "Forward 10 seconds"),
+    (r"(?:skip|jump|go) back (?:10|ten) seconds|rewind(?: (?:10|ten) seconds)?", "j", "Back 10 seconds"),
+    (r"(?:play )?(?:the )?next video", "shift+n", "Next video"),
+]
+PAGE_KEYS = [
+    (r"print (?:this|the) page", "ctrl+p", "Print"),
+    (r"save (?:this|the) page", "ctrl+s", "Save page"),
+    (r"(?:open|show)(?: my| the)? bookmarks", "ctrl+shift+o", "Bookmarks"),
+    (r"(?:play )?(?:the )?previous video", "alt+left", "Previous video"),
+]
+
 MONEY = r"(?:rs\.? |npr |rupees )?([\d,]+)(?: rupees| rs)?"
 NOT_SONG = {"it", "this", "that", "music", "the music", "the video", "video", "again", "the current music", "current music",
             "something", "some music", "a song", "any song", "some songs", "a game", "the song", "song", "next", "previous", "pause"}
@@ -51,6 +66,25 @@ def match(body):
 
     if m(r"(?:open|launch|go to)(?: the| a)? 2,?048(?: game)?"):
         return act("open_url", "Opening 2048", url="play2048.co")
+
+    # everyday browser and YouTube requests that used to take a model call
+    for pattern, key, label in YOUTUBE:
+        if m(pattern):
+            return act("youtube_key", label, keys=key, label=label)
+    if x := m(r"(?:open|go to|show)(?: me)?(?: my)? (?:youtube )?(subscriptions|watch history|youtube shorts|shorts)"):
+        page = {"subscriptions": "subscriptions", "watch history": "history"}.get(x[1])
+        return act("open_url", f"Opening {x[1]}", url=f"youtube.com/feed/{page}" if page else "youtube.com/shorts")
+    for pattern, key, label in PAGE_KEYS:
+        if m(pattern):
+            return act("press_key", label, keys=key)
+    if m(r"copy (?:this |the )?(?:link|url|page address|address)"):
+        return act("copy_url", "Copying the link")
+    if m(r"go (?:to )?(?:the )?home(?: ?page)?"):
+        return act("site_home", "Going home")
+    if m(r"(?:repeat that|say (?:that|it) again|what did you (?:just )?say)"):
+        return act("say_again", "Again")
+    if m(r"open (?:the )?file explorer|open (?:my )?files"):
+        return act("press_key", "File Explorer", keys="win+e")
 
     # choosing by number or position
     if m(r"(?:(?:so|now|can you|please|no|yeah|just|like)[,.]? )*(?:(?:show|put|give)(?: me)?(?: the| some)? numbers|numbers|"

@@ -1,5 +1,5 @@
 """UX flags on the real web, by synthetic speech: Deepgram -> segmenter -> router -> actions, in a throwaway Brave.
-Run: python tests/live_ux.py [seeds|wiki]   (hands off the keyboard)"""
+Run: python tests/live_ux.py [seeds|keys|wiki]   (hands off the keyboard)"""
 import os
 import subprocess
 import sys
@@ -122,6 +122,16 @@ def main(parts):
             utter("click the YouTube logo")
             time.sleep(2)
             check("logo goes home", said("home") and "big buck" not in winio.title(browser.hwnd).lower(), winio.title(browser.hwnd)[:60])
+        if "keys" in parts:
+            old = winio.title(browser.hwnd)
+            r = ex.run("youtube_key", {"keys": "shift+n", "label": "Next video"})
+            check("player shortcut (next video)", r.ok and winio.wait_for(lambda: winio.title(browser.hwnd) != old, 8), (r.message, winio.title(browser.hwnd)[:40]))
+            time.sleep(3)
+            r = ex.run("copy_url", {})
+            check("copy link", r.ok, r.message)
+            r = ex.run("site_home", {})
+            time.sleep(2)
+            check("go to the home page", r.ok and winio.title(browser.hwnd).startswith("YouTube"), (r.message, winio.title(browser.hwnd)[:40]))
         if "wiki" in parts:
             utter("open Wikipedia and search for Iron Man and click the first result", 8)
             print((config.DATA / 'history.jsonl').read_text(encoding='utf-8')[-900:])
