@@ -5,7 +5,7 @@ wake:
     - {adapter: wake_openwakeword, model: hey_jarvis, threshold: 0.5}
 stt:
   chain:
-    - {adapter: stt_deepgram, url: "wss://api.in.deepgram.com/v1/listen", model: nova-3, language: en-IN, key_env: DEEPGRAM_API_KEY, endpointing_ms: 300, usd_per_minute: 0.0077}
+    - {adapter: stt_deepgram, model: nova-3, language: en-IN, key_env: DEEPGRAM_API_KEY, endpointing_ms: 300, usd_per_minute: 0.0077}
 intent:
   chain:
     - {adapter: intent_onnx, model: clause_model_v6.onnx, labels: labels_v6.json}

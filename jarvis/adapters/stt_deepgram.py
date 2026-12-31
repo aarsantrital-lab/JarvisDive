@@ -27,7 +27,7 @@ class Stream:
                   ("sample_rate", 16000), ("channels", 1), ("interim_results", "true"), ("smart_format", "true"),
                   ("endpointing", cfg.get("endpointing_ms", 400)), ("utterance_end_ms", 1000), ("vad_events", "true")]
         params += [("keyterm", t) for t in kt.fit([terms])]
-        self.url = cfg.get("url", "wss://api.in.deepgram.com/v1/listen") + "?" + urllib.parse.urlencode(params)
+        self.url = os.environ.get("DEEPGRAM_URL") or cfg.get("url", "wss://api.deepgram.com/v1/listen") + "?" + urllib.parse.urlencode(params)
         threading.Thread(target=self._run, daemon=True, name="stt").start()
 
     def _run(self):
