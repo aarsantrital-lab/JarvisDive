@@ -1,4 +1,7 @@
 """Sounds, media ducking, and the mic loop: wake -> session -> STT -> segmenter -> pipeline."""
+import collections
+import functools
+import importlib
 import logging
 import math
 import os
@@ -15,6 +18,10 @@ from .segment import Segmenter
 
 log = logging.getLogger("audio")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+
+OFFLINE = re.compile(r"getaddrinfo|timed out|1011|unreachable|10054|10060")     # a speech error that means "no internet"
+RETRY_ONLINE = 60       # seconds on offline speech before Deepgram is tried again
+NO_SOCKET = 10          # seconds without a connection that also mean offline: slow timeouts report after the session ended
 
 
 class Sounds:
@@ -91,6 +98,16 @@ def others_playing():
         return False
 
 
+def offline_recognizer():
+    """The recognizer under stt.offline in models.yaml, or None when it can't run (model not downloaded)."""
+    try:
+        cfg = config.load("models")["stt"]["offline"]
+        return importlib.import_module(f".adapters.{cfg['adapter']}", __package__).create(cfg)
+    except Exception as e:
+        log.debug("no offline speech: %s", e)
+        return None
+
+
 class Listener:
     def __init__(self, wake, stt, pipeline, keyterms, sounds, ui, settings, wake_threshold):
         self.wake, self.stt, self.pipeline, self.keyterms = wake, stt, pipeline, keyterms
@@ -109,8 +126,17 @@ class Listener:
         self.ambient = False            # this session was opened by hands-free, not by the wake word
         self.noisy_at = -1e9
         self.lock = threading.RLock()
+        self.active = None              # the recognizer of the current session
+        self.offline = None             # the offline one, built when first needed
+        self.offline_broken = False
+        self.offline_until = 0.0
+        self.unheard = None             # recent audio Deepgram hasn't answered, replayed if it proves unreachable
+        self.generation = 0
+        self.opened = 0.0
+        self.announced = False
 
     def start(self):
+        self._offline_stt()             # so the first wake word doesn't pay for it
         self._open_mic()
         threading.Thread(target=self._watch, daemon=True, name="session").start()
 
@@ -148,8 +174,12 @@ class Listener:
             return
         # Chimes are not speech, so Deepgram ignores them; muting here would eat the user's first words.
         if self.in_session:
-            self.stt.primary.send(pcm.tobytes())
-            self._meter(len(pcm) / 16000)
+            data, stt = pcm.tobytes(), self._stt()
+            stt.send(data)
+            if stt is not self.offline:             # only Deepgram time is billed
+                self._meter(len(pcm) / 16000)
+                if (unheard := self.unheard) is not None:      # read once: another thread may drop it
+                    unheard.append(data)
         elif time.monotonic() > self.cooldown and not self.sounds.playing() and self.wake.primary.score(pcm) >= self.threshold:
             self.begin()
 
@@ -181,6 +211,45 @@ class Listener:
     def _meter(self, seconds):
         self.seconds = getattr(self, "seconds", 0.0) + seconds
 
+    def _offline_stt(self):
+        if self.offline is None and not self.offline_broken:
+            self.offline = offline_recognizer()
+        return self.offline
+
+    def _stt(self):
+        return self.active or self.stt.primary
+
+    def _open(self, stt, replay=()):
+        """Open a recognizer for this session; events from the one it replaces are ignored from now on."""
+        source = self.generation + 1
+        stt.open(self.keyterms.current(), functools.partial(self.on_event, source=source))
+        for data in replay:
+            stt.send(data)
+        self.active, self.generation, self.opened = stt, source, time.monotonic()
+        self.unheard = None if stt is self.offline else collections.deque(maxlen=150)      # 12 seconds
+
+    def _go_offline(self):
+        """Move the current session to offline speech; False when there is nothing to move to."""
+        stt, old = self._offline_stt(), self.active
+        if not stt or stt is old:
+            return False
+        try:
+            self._open(stt, list(self.unheard or ()))   # words said while Deepgram was failing are not lost
+        except Exception as e:
+            log.warning("offline speech failed: %s", e)
+            return False
+        if old:
+            old.close()
+        self.last_heard = time.monotonic()
+        self.offline_until = self.last_heard + RETRY_ONLINE
+        self._announce()
+        return True
+
+    def _announce(self):
+        if not self.announced:              # once per outage
+            self.announced = True
+            self.ui.status("asking", "No internet: using offline speech")
+
     def begin(self, ambient=False):
         with self.lock:
             if self.in_session:
@@ -191,8 +260,11 @@ class Listener:
             self.wake.primary.reset()
             self.segmenter.reset()
             self.last_heard = time.monotonic()
+            offline = self._offline_stt()
+            no_key = not getattr(self.stt, "items", True)       # Deepgram was never set up
+            use_offline = bool(offline) and (no_key or time.monotonic() < self.offline_until)
             try:
-                self.stt.primary.open(self.keyterms.current(), self.on_event)
+                self._open(offline if use_offline else self.stt.primary)
             except Exception as e:
                 self.cooldown = time.monotonic() + (30 if ambient else 3)
                 self.ui.status("asking", f"Speech is off: {e}. Type with the Spotlight hotkey")
@@ -200,6 +272,8 @@ class Listener:
                 return
             self.in_session = True
             self.ui.status("listening")
+            if no_key and use_offline:
+                self._announce()
             if not ambient:
                 self.ducker.duck(True)
 
@@ -211,7 +285,8 @@ class Listener:
             self.stopped_text = ""
             for clause in self.segmenter.flush():
                 self._submit(clause)
-            self.stt.primary.close()
+            self._stt().close()
+            self.active = None
             self.wake.primary.reset()
             self.cooldown = time.monotonic() + 1.0
             self._save_usage()
@@ -240,24 +315,29 @@ class Listener:
         clause = self.keyterms.correct(clause)
         self.pipeline.submit(clause, "ambient") if self.ambient else self.pipeline.submit(clause)
 
-    def on_event(self, event):
+    def on_event(self, event, source=None):
         with self.lock:
-            if not self.in_session:
+            if not self.in_session or source not in (None, self.generation):    # a recognizer we left may still talk
                 return
             kind = event[0]
+            local = self.offline is not None and self.active is self.offline
             if kind == "error":
                 log.warning(event[1])
-                if time.monotonic() - self.reconnected > 60:     # one quiet retry per minute
+                if local:                           # a recognizer that fails is no fallback: stop using it
+                    self.offline, self.offline_broken = None, True
+                offline = not local and OFFLINE.search(event[1])
+                if offline and self._go_offline():
+                    return
+                if not local and time.monotonic() - self.reconnected > 60:     # one quiet retry per minute
                     self.reconnected = time.monotonic()
                     try:
-                        self.stt.primary.open(self.keyterms.current(), self.on_event)
+                        self._open(self._stt())
                         return
                     except Exception as e:
                         log.warning("reconnect failed: %s", e)
                 self.end()
                 if self.hands_free:                 # don't retry in a tight loop
                     self.cooldown = time.monotonic() + 30
-                offline = re.search(r"getaddrinfo|timed out|1011|unreachable|10054|10060", event[1])
                 if offline and time.monotonic() - getattr(self, "told_offline", -1e9) < 300:
                     return                          # say it once, not on every retry
                 if offline:
@@ -272,6 +352,8 @@ class Listener:
                 if text:
                     self.last_heard = time.monotonic()
                     self.ui.status("listening", "", text)
+                    if not local:                           # Deepgram is answering, so we are online
+                        self.unheard, self.announced = None, False
                 said = TAIL.sub("", normalize(text)).lower()
                 if self.speaking() and said not in STOP and said not in ("stop reading", "quiet", "be quiet", "shut up"):
                     self.segmenter.reset()          # that's our own voice reading aloud
@@ -307,10 +389,19 @@ class Listener:
             if not self.in_session:
                 ready = False
                 continue
-            if not ready and getattr(getattr(self.stt.primary, "stream", None), "ws", None):
+            stt = self.active
+            if not ready and (getattr(stt, "ready", False) or getattr(getattr(stt, "stream", None), "ws", None)):
                 ready = True
                 if not self.ambient:
                     self.sounds.play("listening")
+            if not ready and time.monotonic() - self.opened > NO_SOCKET:
+                with self.lock:
+                    if self.in_session and not self._go_offline():
+                        self.opened = time.monotonic()  # nothing to switch to: don't ask again for a while
+            elif self.ambient and stt and stt is self.offline and getattr(self.stt, "items", True) and not self.pipeline.busy \
+                    and time.monotonic() > self.offline_until and time.monotonic() - self.last_heard > 2:
+                self.end()                              # hands-free reopens at once, on Deepgram again
+                continue
             if self.pipeline.busy or self.pipeline.pending or self.pipeline.followup or getattr(self.pipeline, "dictating", False) \
                     or getattr(self.pipeline, "studying", False):
                 self.last_heard = max(self.last_heard, time.monotonic() - self.idle_after + 4)

@@ -5,6 +5,7 @@ numpy
 openwakeword==0.6.0
 sounddevice
 websockets
+vosk==0.3.45
 PyYAML
 python-dotenv
 pywin32

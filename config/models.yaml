@@ -6,6 +6,8 @@ wake:
 stt:
   chain:
     - {adapter: stt_deepgram, model: nova-3, language: en-IN, key_env: DEEPGRAM_API_KEY, endpointing_ms: 300, usd_per_minute: 0.0077}
+  # Used while Deepgram is unreachable or has no key, if the model is downloaded: python -m jarvis.adapters.stt_vosk
+  offline: {adapter: stt_vosk, model: vosk-model-small-en-in-0.4}
 intent:
   chain:
     - {adapter: intent_onnx, model: clause_model_v6.onnx, labels: labels_v6.json}
