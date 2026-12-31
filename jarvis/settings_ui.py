@@ -33,9 +33,14 @@ QLineEdit:focus, QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ b
 QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: 0; }}
 QPushButton {{ background: {field}; color: {text}; border: 1px solid {edge}; border-radius: 14px; padding: 6px 15px; font: 500 12.5px 'Segoe UI'; }}
 QPushButton:hover, QPushButton:focus {{ border-color: {accent}; }}
+QPushButton:hover {{ background: {edge}; }}
+QPushButton:pressed {{ background: {theme.rgba(theme.alpha(c.accent, 70))}; }}
 QPushButton#primary {{ background: {accent}; color: {c.on_accent.name()}; border: 0; font: 600 13px 'Segoe UI'; padding: 8px 22px; }}
+QPushButton#primary:hover {{ background: {c.accent.lighter(118).name()}; }}
+QPushButton#primary:pressed {{ background: {c.accent.darker(118).name()}; }}
 QPushButton#window {{ background: transparent; border: 0; border-radius: 11px; padding: 0; font: 11px 'Segoe MDL2 Assets'; color: {muted}; }}
 QPushButton#window:hover {{ background: {field}; color: {text}; }}
+QPushButton#window:pressed {{ background: {edge}; color: {text}; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px 0; }}
 QScrollBar::handle:vertical {{ background: {theme.rgba(theme.alpha(c.muted, 80))}; border-radius: 4px; min-height: 28px; }}
 QScrollBar::add-line, QScrollBar::sub-line, QScrollBar::add-page, QScrollBar::sub-page {{ height: 0; width: 0; background: none; }}
@@ -124,7 +129,8 @@ class SettingsWindow(QWidget):
             button.clicked.connect(lambda _=False, k=key: self.open_page(k))
             self.nav[key] = button
         side.layout_.addStretch(1)
-        side.add(label("Say \u201chey jarvis\u201d, or press Ctrl+Alt+Space.", "muted", True))
+        summon = self.settings.get("hotkeys", {}).get("spotlight", "ctrl+alt+space").title()
+        side.add(label(f"Say \u201chey jarvis\u201d, or press {summon}.", "muted", True))
         outer.addWidget(side)
 
         main = QVBoxLayout()
@@ -170,6 +176,8 @@ class SettingsWindow(QWidget):
             area.viewport().setStyleSheet("background: transparent")
             self.stack.addWidget(area)
             self.pages[key] = area
+        for button in self.findChildren(QPushButton):
+            button.setCursor(Qt.PointingHandCursor)
         self.restyle()
         self.open_page(page)
         theme.listeners.append(self.restyle)
@@ -211,6 +219,13 @@ class SettingsWindow(QWidget):
         event.accept()
 
     def restyle(self):
+        look = theme.look()                 # a voice command can change the look while the window is open
+        for key, control in self.controls.items():
+            if isinstance(control, Toggle):
+                control.setChecked(look[key])
+            elif control.value != look[key]:
+                control.set(look[key])
+        self.swatches.value = look["palette"]
         self.setStyleSheet(stylesheet(theme.current()))
         for widget in [self, *self.findChildren(QWidget)]:
             widget.update()
@@ -219,6 +234,7 @@ class SettingsWindow(QWidget):
         title = next(t for k, _, t in PAGES if k == key)
         self.title.setText(title)
         self.nav[key].setChecked(True)
+        self.nav[key].setFocus()            # else Qt focuses the first one, which then looks selected too
         self.stack.setCurrentWidget(self.pages[key])
         self.reset.setVisible(key == "appearance")
         self.save_bar.setVisible(key in ("behavior", "voice", "shortcuts", "models", "keys"))
@@ -247,7 +263,7 @@ class SettingsWindow(QWidget):
             card.add(row(title, control, hint))
         choose("Appearance", "mode", theme.CHOICES["mode"])
         choose("Glass finish", "finish", theme.CHOICES["finish"])
-        choose("Notch", "notch", theme.CHOICES["notch"])
+        choose("Notch", "notch", theme.CHOICES["notch"], "A Dynamic Island: hover to open.")
         choose("Notch size", "size", theme.CHOICES["size"])
         choose("Cursor", "cursor", theme.CHOICES["cursor"])
         choose("Cursor speed", "speed", theme.CHOICES["speed"])
@@ -257,14 +273,7 @@ class SettingsWindow(QWidget):
         layout.addWidget(card)
 
     def reset_look(self):
-        theme.change(**theme.DEFAULTS)
-        self.swatches.value = theme.DEFAULTS["palette"]
-        for key, control in self.controls.items():
-            if isinstance(control, Toggle):
-                control.setChecked(theme.DEFAULTS[key])
-            else:
-                control.set(theme.DEFAULTS[key])
-        self.restyle()
+        theme.change(**theme.DEFAULTS)      # restyle() then brings the controls in line
 
     # ---- tools
     def page_tools(self, layout):

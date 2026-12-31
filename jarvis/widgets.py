@@ -95,6 +95,8 @@ class Segmented(QWidget):
         self.setFixedSize(width, 31)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
+        self.setMouseTracking(True)
+        self.hover = -1
         self.timer = QTimer(self, interval=15, timeout=self._slide)
 
     def _index(self):
@@ -112,9 +114,20 @@ class Segmented(QWidget):
             self.timer.stop()
         self.update()
 
+    def _at(self, x):
+        return max(0, min(len(self.options) - 1, int(x / (self.width() / len(self.options)))))
+
+    def mouseMoveEvent(self, event):
+        self.hover = self._at(event.position().x())
+        self.update()
+
+    def leaveEvent(self, _):
+        self.hover = -1
+        self.update()
+
     def mousePressEvent(self, event):
-        i = max(0, min(len(self.options) - 1, int(event.position().x() / (self.width() / len(self.options)))))
-        self._pick(i)
+        if event.button() == Qt.LeftButton:
+            self._pick(self._at(event.position().x()))
 
     def keyPressEvent(self, event):
         step = {Qt.Key_Left: -1, Qt.Key_Right: 1}.get(event.key())
@@ -144,10 +157,14 @@ class Segmented(QWidget):
         p.setPen(QPen(theme.alpha("#FFFFFF", 80), 1))
         p.setBrush(theme.alpha("#FFFFFF", 38 if colours.dark else 225))
         p.drawRoundedRect(pill, pill.height() / 2, pill.height() / 2)
+        if self.hover >= 0 and self.options[self.hover][0] != self.value:
+            p.setPen(Qt.NoPen)
+            p.setBrush(theme.alpha(colours.accent, 40))
+            p.drawRoundedRect(QRectF(box.left() + 3 + w * self.hover, pill.top(), w, pill.height()), pill.height() / 2, pill.height() / 2)
         for i, (value, label) in enumerate(self.options):
             active = value == self.value
             p.setFont(font(12.5, 600 if active else 400))
-            p.setPen(colours.text if active else colours.muted)
+            p.setPen(colours.text if active or i == self.hover else colours.muted)
             p.drawText(QRectF(box.left() + 3 + w * i, box.top(), w, box.height()), Qt.AlignCenter, label)
 
 
@@ -158,6 +175,7 @@ class Toggle(QAbstractButton):
         self.setChecked(on)
         self.setFixedSize(46, 26)
         self.setCursor(Qt.PointingHandCursor)
+        self.setAttribute(Qt.WA_Hover)
         self.pos = 1.0 if on else 0.0
         self.timer = QTimer(self, interval=15, timeout=self._slide)
         self.toggled.connect(lambda _: self.timer.start())
@@ -176,13 +194,16 @@ class Toggle(QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         box = QRectF(1, 1, 44, 24)
         p.setPen(QPen(colours.accent, 1.2) if self.hasFocus() else Qt.NoPen)
-        p.setBrush(theme.mix(theme.mix(colours.surface, colours.muted, 0.35), colours.leaf, self.pos))
+        track = theme.mix(theme.mix(colours.surface, colours.muted, 0.35), colours.leaf, self.pos)
+        p.setBrush(theme.mix(track, colours.text, 0.15) if self.underMouse() else track)
         p.drawRoundedRect(box, 12, 12)
         p.setPen(Qt.NoPen)
+        stretch = 4 if self.isDown() else 0                 # the knob squashes while pressed
+        knob = QRectF(4 + (20 - stretch) * self.pos, 3.5, 18 + stretch, 18)
         p.setBrush(QColor(0, 0, 0, 50))
-        p.drawEllipse(QRectF(4 + 20 * self.pos, 4.5, 18, 18))
+        p.drawRoundedRect(knob.translated(0, 1), 9, 9)
         p.setBrush(QColor("#FFFFFF"))
-        p.drawEllipse(QRectF(4 + 20 * self.pos, 3.5, 18, 18))
+        p.drawRoundedRect(knob, 9, 9)
 
 
 class NavButton(QAbstractButton):
@@ -214,7 +235,7 @@ class NavButton(QAbstractButton):
             p.drawRoundedRect(box, radius, radius)
         elif self.underMouse() or self.hasFocus():
             p.setPen(Qt.NoPen)
-            p.setBrush(colours.field)
+            p.setBrush(theme.alpha(colours.accent, 60) if self.isDown() else colours.field)
             p.drawRoundedRect(box, radius, radius)
         p.setPen(QColor("white") if self.isChecked() else colours.text)
         icons = QFont("Segoe MDL2 Assets")
@@ -238,15 +259,29 @@ class Swatches(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
+        self.setMouseTracking(True)
+        self.hover = None
 
     def _cell(self, i):
         w = self.width() / self.COLUMNS
         return QRectF(w * (i % self.COLUMNS), 77 * (i // self.COLUMNS), w, 76)
 
+    def _key_at(self, point):
+        return next((key for i, key in enumerate(self.keys) if self._cell(i).contains(point)), None)
+
+    def mouseMoveEvent(self, event):
+        self.hover = self._key_at(event.position())
+        self.setCursor(Qt.PointingHandCursor if self.hover else Qt.ArrowCursor)
+        self.update()
+
+    def leaveEvent(self, _):
+        self.hover = None
+        self.update()
+
     def mousePressEvent(self, event):
-        for i, key in enumerate(self.keys):
-            if self._cell(i).contains(event.position()):
-                self._pick(key)
+        key = self._key_at(event.position())
+        if key and event.button() == Qt.LeftButton:
+            self._pick(key)
 
     def keyPressEvent(self, event):
         step = {Qt.Key_Left: -1, Qt.Key_Right: 1, Qt.Key_Up: -self.COLUMNS, Qt.Key_Down: self.COLUMNS}.get(event.key())
@@ -276,6 +311,10 @@ class Swatches(QWidget):
             elif colours.particles:
                 decor.particles(p, orb, colours.particles, 2.0, count=6)
             active = key == self.value
+            if key == self.hover and not active:
+                p.setPen(QPen(theme.alpha(now.accent, 130), 1.6))
+                p.setBrush(Qt.NoBrush)
+                p.drawEllipse(orb.adjusted(-4, -4, 4, 4))
             if active:
                 p.setPen(QPen(now.accent, 1.8))
                 p.setBrush(Qt.NoBrush)
@@ -374,6 +413,9 @@ class Tile(QAbstractButton):
         p.setPen(QPen(colours.accent if hot else colours.edge, 1.4 if hot else 1))
         p.setBrush(colours.card)
         p.drawRoundedRect(box, 16, 16)
+        if hot:
+            p.setBrush(theme.alpha(colours.accent, 55 if self.isDown() else 22))
+            p.drawRoundedRect(box, 16, 16)
         inner = box.adjusted(13, 9, -13, -8)
         for text, px, weight, colour, y, h in ((self.name, 13.5, 600, colours.text, 0, 18), (self.what, 11.5, 400, colours.muted, 19, 32),
                                                (f"\u201c{self.say}\u201d", 11.5, 600, colours.accent, 52, 18)):
