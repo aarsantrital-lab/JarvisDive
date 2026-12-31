@@ -2,7 +2,7 @@ import time
 
 import pytest
 
-from jarvis import planner, router, timer_ui
+from jarvis import island, planner, router
 from jarvis.features import clock, match
 
 
@@ -31,8 +31,7 @@ def test_timer_card_buttons(tmp_path, monkeypatch):
     from jarvis import config
     monkeypatch.setattr(config, "DATA", tmp_path)
     clock.write([{"made": 1.0, "at": time.time() + 30, "kind": "timer", "text": "Tea"}])
-    cards = type("Cards", (), {"refresh": lambda self: None})()
-    press = lambda command: timer_ui.TimerCards.press(cards, "timer", 1.0, command)
+    press = lambda command: island.press(None, {"kind": "timer", "id": 1.0}, command)
     press("pause")
     assert 28 < clock.read()[0]["left"] <= 30
     press("more")

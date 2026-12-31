@@ -1,6 +1,6 @@
 """The notch and what hangs from it. Qt logical pixels equal CSS px; Qt applies DPI scaling.
 
-Two windows: the shell is fully click-through; the card takes taps. Neither takes focus.
+The shell is the Dynamic Island (island.py); the card under it holds questions and drafts. Neither takes focus.
 "classic" at "regular" size is the spec sheet's notch, unchanged; the other styles are the user's choice."""
 import ctypes
 import math
@@ -170,46 +170,6 @@ def paint_notch(p, look, colours, area_width, width, label, waveform, acting, no
             bar = base * (0.55 + 0.70 * phase)
             p.drawRoundedRect(QRectF(tx + i * 5, cy - bar / 2, 3, bar), 0 if style == "pixel" else 1.5, 0 if style == "pixel" else 1.5)
     p.restore()
-
-
-class Shell(Overlay):
-    def __init__(self):
-        super().__init__(True)
-        self.label, self.waveform, self.acting = "", False, False
-        self.width_now = 0.0
-        self.place()
-        self.timer = QTimer(self, timeout=self.tick)
-        self.timer.start(33)
-        self.last = None
-
-    def place(self):
-        screen = QGuiApplication.primaryScreen()
-        look = theme.look()
-        self.setGeometry(shell_rect(look["notch"], look["size"], screen.geometry(), screen.availableGeometry()))
-        self.width_now, self.last = 0.0, None
-        self.update()
-
-    def target_width(self):
-        return content_width(theme.look()["notch"], self.label, self.waveform)
-
-    def tick(self):
-        target = self.target_width()
-        if theme.look()["motion"]:
-            self.width_now += (target - self.width_now) * 0.25          # about 0.35 s to settle
-        else:
-            self.width_now = target
-        state = (round(self.width_now), self.label, self.waveform, self.acting)
-        if self.waveform or self.acting or state != self.last:
-            self.last = state
-            self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        look = theme.look()
-        scale = SIZES[look["size"]]
-        p.scale(scale, scale)
-        paint_notch(p, look, theme.current(), self.width() / scale, self.width_now or self.target_width(), self.label,
-                    self.waveform, self.acting, time.monotonic())
 
 
 def stroke_path(rect):
@@ -425,10 +385,12 @@ class Badges(Overlay):
 
 class Notch:
     def __init__(self):
-        self.shell, self.card, self.arrows = Shell(), Card(), Arrows()
+        from .island import Island                  # it imports this module
+        self.shell, self.card, self.arrows = Island(), Card(), Arrows()
         self.numbers = Badges()
         self.badges = self.numbers.show_points
         self.in_session = lambda: False
+        self.shell.blocked = lambda: self.card.isVisible() or self.numbers.isVisible()
         self.shell.show()
         theme.listeners.append(self.apply_look)
 

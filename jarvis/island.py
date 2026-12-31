@@ -1,0 +1,447 @@
+"""The notch as a Dynamic Island: it morphs on springs, shows live activities (timers, stopwatch, pomodoro, music,
+charging) and opens into controls when the pointer rests on it.
+
+It stays click-through until it is open, so the browser tabs under it keep working. The window is only ever as big
+as what is drawn, because our own window rectangles are ignored by screen reading."""
+import ctypes
+import logging
+import math
+import re
+import threading
+import time
+
+import psutil
+import win32gui
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QPainter, QPainterPath, QPen
+
+from . import config, theme, winio
+from .features import clock
+from .notch import Overlay, content_width, font, paint_notch, shell_rect, SIZES
+
+log = logging.getLogger("island")
+PILL = {"classic": (0, 40), "pill": (8, 38), "bar": (14, 42), "dot": (8, 36), "pixel": (0, 40)}      # y, height
+CARD_W, ROW, QUICK = 400, 60, 46
+DWELL, LINGER = 0.3, 0.5
+
+
+class Spring:
+    """A damped spring that keeps its velocity when the target changes, so a morph can be turned round mid-way."""
+
+    def __init__(self, value=0.0, response=0.36, damping=0.82):
+        self.value = self.target = value
+        self.speed = 0.0
+        self.k = (2 * math.pi / response) ** 2
+        self.c = 2 * damping * math.sqrt(self.k)
+
+    def step(self, dt):
+        for _ in range(max(1, int(dt / 0.008))):
+            h = dt / max(1, int(dt / 0.008))
+            self.speed += (self.k * (self.target - self.value) - self.c * self.speed) * h
+            self.value += self.speed * h
+        if self.settled():
+            self.value, self.speed = self.target, 0.0
+
+    def settled(self):
+        return abs(self.target - self.value) < 0.002 * max(1, abs(self.target)) and abs(self.speed) < 0.02 * max(1, abs(self.target))
+
+    def snap(self):
+        self.value, self.speed = self.target, 0.0
+
+
+def music_title(title, app):
+    """A window title -> the track, or "" when that window isn't playing anything nameable."""
+    if app == "spotify.exe":
+        return title if " - " in title else ""
+    if " - YouTube" not in title:
+        return ""
+    return re.sub(r"^\(\d+\)\s*", "", title.split(" - YouTube")[0]).strip()
+
+
+def activities(executor, media, playing):
+    """What is going on now, most urgent first. Each is a dict the island can draw and control."""
+    now, out = time.time(), []
+    if r := getattr(executor, "ringing", None):
+        out.append({"kind": "ring", "id": r.get("made"), "title": r["text"], "big": "Time's up", "short": "\u23f0 Time's up",
+                    "fraction": 1.0, "buttons": [("Stop", "stop"), ("Snooze", "snooze")]})
+    for r in clock.countdowns()[:3]:
+        made, left, paused = r.get("made"), max(0, clock.remaining(r, now)), "left" in r
+        total = max(1.0, left if paused else r["at"] - made, left)
+        out.append({"kind": "timer", "id": made, "title": r["text"] + (" (paused)" if paused else ""), "big": clock.span(left),
+                    "short": f"\u23f1 {clock.span(left)}", "fraction": left / total,
+                    "buttons": [("play" if paused else "pause", "pause"), ("+1", "more"), ("close", "cancel")]})
+    pomodoro = getattr(executor, "pomodoro", None)
+    if pomodoro and pomodoro.phase != "idle":
+        left = pomodoro.left()
+        name = f"{pomodoro.phase.title()} {pomodoro.subject}".strip()
+        out.append({"kind": "pomodoro", "id": 0, "title": name + ("" if pomodoro.running else " (paused)"), "big": clock.span(left),
+                    "short": f"{pomodoro.phase.title()} {clock.span(left)}", "fraction": left / max(1, pomodoro.total),
+                    "buttons": [("pause" if pomodoro.running else "play", "toggle"), ("next", "skip"), ("close", "stop")]})
+    watch = config.read_json("stopwatch.json", {"since": 0, "total": 0})
+    since = watch["since"]
+    if since or watch["total"]:
+        spent = clock.span(int(watch["total"] + (now - since if since else 0)))
+        out.append({"kind": "watch", "id": 0, "title": "Stopwatch" if since else "Stopwatch (stopped)", "big": spent,
+                    "short": f"\u23f1 {spent}" if since else "", "fraction": None,
+                    "buttons": [("pause" if since else "play", "stop" if since else "start"), ("close", "reset")]})
+    if media:
+        source, title = media
+        out.append({"kind": "media", "id": 0, "title": source, "big": title, "short": title if playing else "", "fraction": None,
+                    "buttons": [("previous", "prevtrack"), ("pause" if playing else "play", "playpause"), ("next", "nexttrack")]})
+    return out
+
+
+def press(executor, item, command):
+    """A button on an activity."""
+    kind = item["kind"]
+    if kind == "ring":
+        executor.do_ring(command)
+    elif kind == "watch":
+        executor.do_stopwatch(command)
+    elif kind == "media":
+        winio.press(command)
+    elif kind == "pomodoro":
+        p = executor.pomodoro
+        {"toggle": p.pause if p.running else p.resume, "skip": p.skip, "stop": p.stop}[command]()
+    else:
+        with clock.LOCK:
+            items = clock.read()
+            for r in [r for r in items if r.get("made") == item["id"]]:
+                if command == "cancel":
+                    items.remove(r)
+                elif command == "more":
+                    r["left" if "left" in r else "at"] += 60
+                elif "left" in r:
+                    r["at"] = time.time() + r.pop("left")
+                else:
+                    r["left"], r["at"] = clock.remaining(r), clock.PAUSED
+            clock.write(items)
+
+
+class Island(Overlay):
+    def __init__(self):
+        super().__init__(False)
+        self.click_through = True                   # until it opens
+        self.label, self.waveform, self.acting = "", False, False
+        self.executor, self.actions = None, []      # set by the app
+        self.blocked = lambda: False                # a question card or number badges are up
+        self.media, self.playing, self.flash = None, False, ("", 0.0)
+        self.items, self.buttons = [], []
+        self.width_now = Spring(damping=0.8)
+        self.open = Spring(0.0, response=0.34, damping=0.84)
+        self.expanded, self.since_hover, self.since_left = False, 0.0, 0.0
+        self.pressed, self.state, self.last_tick, self.polled = None, None, time.monotonic(), 0.0
+        self.timer = QTimer(self, timeout=self.tick)
+        self.place()
+        self.timer.start(33)
+
+    # what to show
+    def view(self):
+        """(label, waveform, acting) of the pill: JARVIS's own state wins, then a live activity."""
+        if self.flash[0] and time.monotonic() < self.flash[1] and not self.acting:
+            return self.flash[0], False, False
+        live = next((a["short"] for a in self.items if a["short"]), "")
+        if live and not self.acting and self.label in ("", "Listening"):
+            media = self.items and next(a for a in self.items if a["short"])["kind"] == "media"
+            return (live if len(live) <= 30 else live[:29] + "\u2026"), self.waveform or media, False
+        return self.label, self.waveform, self.acting
+
+    def place(self):
+        self.width_now.value = self.width_now.target = 0.0
+        self.state = None
+        self.tick()
+
+    def say(self, text, seconds=3):
+        self.flash = (text, time.monotonic() + seconds)
+
+    # geometry, all in screen coordinates
+    def rects(self):
+        look = theme.look()
+        style, s = look["notch"], SIZES[look["size"]]
+        screen = QGuiApplication.primaryScreen()
+        base = shell_rect(style, look["size"], screen.geometry(), screen.availableGeometry())
+        top, height = PILL[style]
+        width = max(1.0, self.width_now.value) * s
+        x = base.right() + 1 - width - 10 * s if style == "dot" else base.center().x() - width / 2
+        pill = QRectF(x, base.y() + top * s, width, height * s)
+        t = self.open.value
+        rows = len(self.items) * ROW + (QUICK if self.actions else 0) + 8
+        w = pill.width() + (CARD_W * s - pill.width()) * t
+        h = pill.height() + rows * s * max(0.0, t)
+        left = pill.right() - w if style == "dot" else pill.center().x() - w / 2
+        card = QRectF(left, pill.bottom() - h if style == "bar" else pill.y(), w, h)
+        bubble = None
+        second = [a for a in self.items if a["short"]][1:2]
+        if second and t < 0.05 and not self.acting:
+            bubble = QRectF(pill.right() + 8 * s, pill.y() + (pill.height() - 34 * s) / 2 - (3 * s if style == "classic" else 0), 34 * s, 34 * s)
+        return base, pill, card, bubble, s, style
+
+    def fullscreen(self):
+        hwnd = win32gui.GetForegroundWindow()
+        if not hwnd or win32gui.GetClassName(hwnd) in ("Progman", "WorkerW"):
+            return False
+        left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+        size = ctypes.windll.user32.GetSystemMetrics
+        return left <= 0 and top <= 0 and right >= size(0) and bottom >= size(1)
+
+    def hover(self, now, pill, card):
+        cursor = QPointF(QCursor.pos())
+        if self.expanded:
+            if card.adjusted(-14, -14, 14, 14).contains(cursor) and not self.acting and not self.blocked():
+                self.since_left = now
+            elif self.acting or self.blocked() or now - self.since_left > LINGER:
+                self.expanded = False
+        elif self.executor and pill.contains(cursor) and not self.acting and not self.blocked() \
+                and not ctypes.windll.user32.GetAsyncKeyState(1) & 0x8000:      # not while dragging
+            self.since_hover = self.since_hover or now
+            if now - self.since_hover > DWELL and not self.fullscreen():
+                self.expanded, self.since_left = True, now
+        else:
+            self.since_hover = 0.0
+
+    def set_click_through(self, on):
+        if on == self.click_through:
+            return
+        self.click_through = on
+        user32, hwnd = ctypes.windll.user32, int(self.winId())
+        style = user32.GetWindowLongW(hwnd, -20)
+        user32.SetWindowLongW(hwnd, -20, style | 0x20 | 0x80000 if on else style & ~0x20)
+
+    def tick(self):
+        now = time.monotonic()
+        dt, self.last_tick = min(0.05, now - self.last_tick), now
+        if now - self.polled > 0.2:
+            self.polled = now
+            try:
+                self.items = activities(self.executor, self.media, self.playing) if self.executor else []
+            except Exception:                       # a bad data file must not stop the notch
+                log.warning("activities failed", exc_info=True)
+                self.items = []
+        look = theme.look()
+        label, waveform, acting = self.view()
+        self.width_now.target = content_width(look["notch"], label, waveform)
+        _, pill, card, _, _, _ = self.rects()
+        self.hover(now, pill, card)
+        self.open.target = 1.0 if self.expanded else 0.0
+        if look["motion"]:
+            self.width_now.step(dt)
+            self.open.step(dt)
+        else:
+            self.width_now.snap()
+            self.open.snap()
+        self.set_click_through(not (self.expanded and self.open.value > 0.6))
+        base, pill, card, bubble, _, _ = self.rects()
+        area = card.united(pill).adjusted(-10, -8, 10, 10)
+        if bubble:
+            area = area.united(bubble.adjusted(-4, -4, 4, 4))
+        target = area.toAlignedRect()
+        if look["notch"] == "classic" or look["notch"] == "pixel":
+            target.setTop(max(target.top(), base.y()))
+        if self.geometry() != target:
+            self.setGeometry(target)
+        busy = waveform or acting or not self.width_now.settled() or not self.open.settled() or self.expanded
+        state = (label, waveform, acting, round(self.width_now.value), round(self.open.value, 3), self.pressed,
+                 tuple((a["kind"], a["big"], a["title"]) for a in self.items), look["notch"], look["palette"])
+        if busy or state != self.state:
+            self.state = state
+            self.update()
+        interval = 16 if busy else 80
+        if self.timer.interval() != interval:
+            self.timer.setInterval(interval)
+
+    # painting
+    def skin(self, style, colours):
+        if style == "classic":
+            return QColor("#000"), QColor("white"), QColor(255, 255, 255, 22)
+        if style == "pixel":
+            ink, paper = QColor("#1B1020"), QColor("#FFF4E6")
+            return (ink, paper, paper) if colours.dark else (paper, QColor("#221628"), ink)
+        return theme.alpha(colours.surface, 248), colours.text, theme.alpha(colours.leaf, 190)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        look, colours = theme.look(), theme.current()
+        base, pill, card, bubble, s, style = self.rects()
+        origin = self.geometry().topLeft()
+        p.translate(-origin.x(), -origin.y())
+        t = max(0.0, min(1.0, self.open.value))
+        fill, text, edge = self.skin(style, colours)
+        label, waveform, acting = self.view()
+        if t > 0.01:
+            radius = 4 if style == "pixel" else pill.height() / 2 + (26 * s - pill.height() / 2) * t
+            box = QRectF(card)
+            if style == "classic":
+                box.setTop(card.top() - radius)             # square at the screen edge, round below
+            shape = QPainterPath()
+            shape.addRoundedRect(box, radius, radius)
+            p.setPen(Qt.NoPen)
+            for i in range(1, 7):                           # soft shadow
+                p.setBrush(QColor(0, 0, 0, int(9 * t)))
+                p.drawRoundedRect(box.adjusted(-i, -i + 3, i, i + 3), radius + i, radius + i)
+            p.fillPath(shape, fill)
+            p.setPen(QPen(edge, 3 if style == "pixel" else 1.2))
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(shape)
+        p.save()
+        p.translate(base.x(), base.y())
+        p.scale(s, s)
+        width = max(1.0, self.width_now.value)
+        if t < 0.5:
+            paint_notch(p, look, colours, base.width() / s, width, label, waveform, acting, time.monotonic())
+        else:                                               # open: the pill's contents sit straight on the card
+            p.setOpacity((t - 0.5) * 2)
+            top, height = PILL[style]
+            p.setPen(text)
+            p.setFont(font(13, True))
+            left = (pill.center().x() - base.x()) / s - CARD_W / 2
+            p.drawText(QRectF(left, top + 2, CARD_W, height - 4), Qt.AlignCenter, label or "JARVIS")
+        p.restore()
+        if bubble:
+            self.paint_bubble(p, bubble, [a for a in self.items if a["short"]][1], fill, edge, colours, s)
+        self.buttons = []
+        if t > 0.05:
+            p.setOpacity(t * t)
+            clip = QPainterPath()
+            clip.addRect(card)
+            p.setClipPath(clip)
+            self.paint_rows(p, pill, card, text, colours, s, style, origin)
+
+    def paint_bubble(self, p, rect, item, fill, edge, colours, s):
+        p.setPen(QPen(edge, 1.2))
+        p.setBrush(fill)
+        p.drawEllipse(rect)
+        inner = rect.adjusted(7 * s, 7 * s, -7 * s, -7 * s)
+        if item["kind"] == "media":
+            p.setPen(Qt.NoPen)
+            p.setBrush(colours.leaf)
+            for i in range(4):
+                h = inner.height() * (0.45 + 0.5 * abs(math.sin(time.monotonic() * 4 + i * 1.3)))
+                p.drawRoundedRect(QRectF(inner.x() + i * inner.width() / 4, inner.center().y() - h / 2, inner.width() / 7, h), 1.5, 1.5)
+        else:
+            self.ring(p, inner, item["fraction"], colours, 3 * s)
+
+    def ring(self, p, rect, fraction, colours, width):
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(128, 128, 128, 80), width, Qt.SolidLine, Qt.RoundCap))
+        p.drawEllipse(rect)
+        p.setPen(QPen(colours.accent, width, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(rect, 90 * 16, int(-360 * 16 * (1.0 if fraction is None else max(0.0, min(1.0, fraction)))))
+
+    def paint_rows(self, p, pill, card, text, colours, s, style, origin):
+        muted = theme.alpha(text, 150)
+        x, w = card.x() + 18 * s, card.width() - 36 * s
+        y = card.y() + (6 * s if style == "bar" else pill.height() + 2 * s)
+        radius = 3 if style == "pixel" else 15 * s
+        for item in self.items:
+            icon = QRectF(x, y + 12 * s, 34 * s, 34 * s)
+            if item["kind"] == "media":
+                self.paint_bubble(p, icon, item, QColor(128, 128, 128, 30), Qt.transparent, colours, s)
+            else:
+                self.ring(p, icon.adjusted(3 * s, 3 * s, -3 * s, -3 * s), item["fraction"], colours, 3.5 * s)
+            buttons = item["buttons"]
+            sizes = [62 * s if len(name) > 5 and name in ("Stop", "Snooze") else 30 * s for name, _ in buttons]
+            sizes = [max(size, 56 * s) if name in ("Stop", "Snooze") else size for size, (name, _) in zip(sizes, buttons)]
+            bx = x + w - sum(sizes) - 6 * s * (len(sizes) - 1)
+            words = QRectF(icon.right() + 12 * s, y + 8 * s, bx - icon.right() - 20 * s, 18 * s)
+            media = item["kind"] == "media"
+            p.setPen(muted)
+            p.setFont(font(round(11 * s)))
+            p.drawText(words, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(item["title"], Qt.ElideRight, int(words.width())))
+            p.setPen(text)
+            p.setFont(font(round((13 if media else 22) * s), True))
+            big = words.translated(0, 20 * s).adjusted(0, -2, 0, 10 * s)
+            p.drawText(big, Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(item["big"], Qt.ElideRight, int(big.width())))
+            for (name, command), size in zip(buttons, sizes):
+                button = QRectF(bx, y + 15 * s, size, 30 * s)
+                self.paint_button(p, button, name, text, colours, s, radius, (item["kind"], item["id"], command))
+                self.buttons.append((button.translated(-origin), item, command))
+                bx += size + 6 * s
+            y += ROW * s
+        if self.actions:
+            size = (w - 6 * s * (len(self.actions) - 1)) / len(self.actions)
+            for i, (name, run) in enumerate(self.actions):
+                button = QRectF(x + i * (size + 6 * s), y + 6 * s, size, 30 * s)
+                self.paint_button(p, button, name, text, colours, s, radius, ("action", i, name))
+                self.buttons.append((button.translated(-origin), None, run))
+
+    def paint_button(self, p, rect, name, text, colours, s, radius, key):
+        down = self.pressed == key
+        p.setPen(Qt.NoPen)
+        p.setBrush(theme.alpha(colours.leaf, 150) if down else theme.alpha(text, 30))
+        p.drawRoundedRect(rect.adjusted(1.5, 1.5, -1.5, -1.5) if down else rect, radius, radius)
+        p.setBrush(text)
+        c, u = rect.center(), 5 * s
+
+        def triangle(x, direction):
+            path = QPainterPath(QPointF(x - u * 0.7 * direction, c.y() - u))
+            path.lineTo(x + u * 0.8 * direction, c.y())
+            path.lineTo(x - u * 0.7 * direction, c.y() + u)
+            path.closeSubpath()
+            p.drawPath(path)
+        if name == "play":
+            triangle(c.x() + 1, 1)
+        elif name == "pause":
+            for dx in (-u * 0.8, u * 0.25):
+                p.drawRoundedRect(QRectF(c.x() + dx, c.y() - u, u * 0.55, 2 * u), 1, 1)
+        elif name in ("next", "previous"):
+            d = 1 if name == "next" else -1
+            triangle(c.x() - u * 0.5 * d, d)
+            p.drawRect(QRectF(c.x() + u * 0.7 * d - 1, c.y() - u, 2, 2 * u))
+        elif name == "close":
+            p.setPen(QPen(text, 1.8 * s, Qt.SolidLine, Qt.RoundCap))
+            p.drawLine(QPointF(c.x() - u * 0.7, c.y() - u * 0.7), QPointF(c.x() + u * 0.7, c.y() + u * 0.7))
+            p.drawLine(QPointF(c.x() - u * 0.7, c.y() + u * 0.7), QPointF(c.x() + u * 0.7, c.y() - u * 0.7))
+        else:
+            p.setPen(text)
+            p.setFont(font(round(12 * s), True))
+            p.drawText(rect, Qt.AlignCenter, name)
+
+    def mousePressEvent(self, event):
+        for rect, item, command in self.buttons:
+            if rect.contains(event.position()):
+                self.pressed = (item["kind"], item["id"], command) if item else ("action", [n for n, _ in self.actions].index(
+                    next(n for n, run in self.actions if run is command)), next(n for n, run in self.actions if run is command))
+                self.update()
+                try:
+                    press(self.executor, item, command) if item else command()
+                except Exception:
+                    log.exception("island button")
+                QTimer.singleShot(150, self.released)
+                return
+
+    def released(self):
+        self.pressed, self.polled = None, 0.0
+        self.update()
+
+    # things only the machine can tell us, off the UI thread
+    def watch(self):
+        threading.Thread(target=self._watch, daemon=True, name="island").start()
+
+    def _watch(self):
+        import comtypes
+        from .audio import others_playing
+        comtypes.CoInitialize()
+        plugged, heard = None, 0.0
+        while True:
+            try:
+                sound = others_playing()
+                found = None
+                for hwnd in winio.windows():
+                    app = winio.process_name(hwnd)
+                    if app == "spotify.exe" or app in winio.BROWSERS:
+                        if title := music_title(winio.title(hwnd), app):
+                            found = ("Spotify" if app == "spotify.exe" else "YouTube", title)
+                            break
+                if found and sound:
+                    heard = time.monotonic()
+                self.playing = bool(found and sound)
+                self.media = found if found and time.monotonic() - heard < 60 else None      # paused: stays a minute
+                battery = psutil.sensors_battery()
+                if battery:
+                    if plugged is False and battery.power_plugged:
+                        self.say(f"\u26a1 Charging {battery.percent:.0f}%")
+                    plugged = battery.power_plugged
+            except Exception:
+                log.debug("island watch failed", exc_info=True)
+            time.sleep(1.5)

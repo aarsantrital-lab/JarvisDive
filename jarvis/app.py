@@ -20,7 +20,6 @@ from .audio import Listener, Sounds
 from .cursor import Cursor
 from .brand import mark
 from .desk import Desk
-from .timer_ui import TimerCards
 from .features import clock
 from .bridge import Bridge as ScreenBridge
 from .executor import Executor
@@ -288,16 +287,15 @@ def run():
                 notch.status("asking", f"Birthday today: {', '.join(names)}")
                 tray.showMessage("JARVIS", f"Birthday today: {', '.join(names)}")
 
-    def countdown():
-        """A running timer counts down in the notch whenever it has nothing else to say."""
-        shell = notch.shell
-        if shell.waveform or shell.acting or shell.label and not shell.label.startswith("\u23f1"):
-            return
-        running = [clock.remaining(r) for r in clock.countdowns() if "left" not in r]
-        shell.label = f"\u23f1 {clock.span(min(running))}" if running else ""
-    reminder_timer = QTimer(interval=1000, timeout=lambda: (reminders(), countdown()))
+    reminder_timer = QTimer(interval=1000, timeout=reminders)
     reminder_timer.start()
-    timer_cards = TimerCards(executor)        # held by this frame for as long as the app runs
+
+    # the island's live activities and the controls it opens with
+    island = notch.shell
+    island.executor = executor
+    island.actions = [("Mic", lambda: toggle_mute()), ("Today", lambda: executor.ui_call("desk")),
+                      ("Settings", lambda: open_settings()), ("Type", spotlight.toggle)]
+    island.watch()
 
     # study windows: created on first use, always on the Qt thread
     windows = {}
