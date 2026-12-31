@@ -91,3 +91,10 @@ def test_spoken_timer_and_its_follow_up(tmp_path, monkeypatch):
     asked = Daily().do_remind("tea", "timer")
     route = asked.then("twelve minutes")
     assert Daily().do_remind(**route.args).ok
+
+
+@pytest.mark.parametrize("said, addressed", [("tab 3", True), ("the first tab", True), ("right click the file", True), ("summarize this page", True),
+                                             ("gonna open it", False), ("good click there", False), ("iss a nice day", False)])
+def test_hands_free_knows_commands(said, addressed):
+    from jarvis import pipeline
+    assert bool(pipeline.ADDRESSED.match(said)) == addressed

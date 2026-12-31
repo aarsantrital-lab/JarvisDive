@@ -127,6 +127,7 @@ class Island(Overlay):
         self.blocked = lambda: False                # a question card or number badges are up
         self.media, self.playing, self.flash = None, False, ("", 0.0)
         self.items, self.buttons = [], []
+        self.armed, self.covered = True, False
         self.width_now = Spring(damping=0.8)
         self.open = Spring(0.0, response=0.34, damping=0.84)
         self.expanded, self.since_hover, self.since_left = False, 0.0, 0.0
@@ -140,9 +141,9 @@ class Island(Overlay):
         """(label, waveform, acting) of the pill: JARVIS's own state wins, then a live activity."""
         if self.flash[0] and time.monotonic() < self.flash[1] and not self.acting:
             return self.flash[0], False, False
-        live = next((a["short"] for a in self.items if a["short"]), "")
+        live = next((a["short"] for a in self.items if a["short"] and not (self.covered and a["kind"] == "media")), "")
         if live and not self.acting and self.label in ("", "Listening"):
-            media = self.items and next(a for a in self.items if a["short"])["kind"] == "media"
+            media = next(a for a in self.items if a["short"] == live)["kind"] == "media"
             return (live if len(live) <= 30 else live[:29] + "\u2026"), self.waveform or media, False
         return self.label, self.waveform, self.acting
 
@@ -172,7 +173,7 @@ class Island(Overlay):
         card = QRectF(left, pill.bottom() - h if style == "bar" else pill.y(), w, h)
         bubble = None
         second = [a for a in self.items if a["short"]][1:2]
-        if second and t < 0.05 and not self.acting:
+        if second and t < 0.05 and not self.acting and not (self.covered and second[0]["kind"] == "media"):
             bubble = QRectF(pill.right() + 8 * s, pill.y() + (pill.height() - 34 * s) / 2 - (3 * s if style == "classic" else 0), 34 * s, 34 * s)
         return base, pill, card, bubble, s, style
 
@@ -191,7 +192,9 @@ class Island(Overlay):
                 self.since_left = now
             elif self.acting or self.blocked() or now - self.since_left > LINGER:
                 self.expanded = False
-        elif self.executor and pill.contains(cursor) and not self.acting and not self.blocked() \
+        elif not pill.contains(cursor):
+            self.since_hover, self.armed = 0.0, self.armed or not self.acting
+        elif self.executor and self.armed and not self.acting and not self.blocked() \
                 and not ctypes.windll.user32.GetAsyncKeyState(1) & 0x8000:      # not while dragging
             self.since_hover = self.since_hover or now
             if now - self.since_hover > DWELL and not self.fullscreen():
@@ -214,10 +217,16 @@ class Island(Overlay):
             self.polled = now
             try:
                 self.items = activities(self.executor, self.media, self.playing) if self.executor else []
+                self.covered = bool(self.media) and self.fullscreen()
             except Exception:                       # a bad data file must not stop the notch
                 log.warning("activities failed", exc_info=True)
                 self.items = []
         look = theme.look()
+        if self.isVisible() and not win32gui.IsWindowVisible(int(self.winId())):
+            self.expanded = False
+            self.set_click_through(True)
+            self.hide()
+            self.show()
         label, waveform, acting = self.view()
         self.width_now.target = content_width(look["notch"], label, waveform)
         _, pill, card, _, _, _ = self.rects()
@@ -239,13 +248,14 @@ class Island(Overlay):
             target.setTop(max(target.top(), base.y()))
         if self.geometry() != target:
             self.setGeometry(target)
-        busy = waveform or acting or not self.width_now.settled() or not self.open.settled() or self.expanded
+        moving = not self.width_now.settled() or not self.open.settled()
+        busy = moving or (waveform or acting or self.expanded) and look["motion"]
         state = (label, waveform, acting, round(self.width_now.value), round(self.open.value, 3), self.pressed,
                  tuple((a["kind"], a["big"], a["title"]) for a in self.items), look["notch"], look["palette"])
         if busy or state != self.state:
             self.state = state
             self.update()
-        interval = 16 if busy else 80
+        interval = 16 if moving else 33 if busy else 80
         if self.timer.interval() != interval:
             self.timer.setInterval(interval)
 

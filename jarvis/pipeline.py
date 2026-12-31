@@ -17,11 +17,13 @@ HALF_ASKED = re.compile(r"(?i)\bthe \w+ of$")          # "what is the name of th
 
 
 # what something said *to* JARVIS starts with; hands-free ignores guesses about anything else
-ADDRESSED = re.compile(r"(?i)^(?:(?:hey|okay|ok|so|now|and|then|please)[, ]+)*(?:jarvis\b|open|close|play|pause|resume|stop|click|tap|press|scroll|"
-                       r"search|go|switch|type|write|set|start|show|find|read|make|take|send|message|reply|remind|turn|mute|unmute|minimi|maximi|"
-                       r"what|who|when|where|why|how|which|is|are|can|could|would|will|do|does|did|tell|explain|give|add|create|draw|remember|"
-                       r"forget|translate|summari|check|copy|paste|save|delete|clear|number|refresh|reload|zoom|snap|lock|launch|next|previous|"
-                       r"new|run|calculate|convert|define|teach|quiz|help|raise|lower|increase|decrease|skip|enter|hide|cancel|volume|brightness)")
+ADDRESSED = re.compile(r"(?i)^(?:(?:hey|okay|ok|so|now|and|then|please)[, ]+)*(?:(?:jarvis|open|close|play|pause|resume|stop|click|tap|press|"
+                       r"scroll|search|go|switch|type|write|set|start|show|find|read|make|take|send|message|reply|remind|turn|mute|unmute|what|who|"
+                       r"when|where|why|how|which|is|are|can|could|would|will|do|does|did|tell|explain|give|add|create|draw|remember|forget|"
+                       r"translate|check|copy|paste|save|delete|clear|number|refresh|reload|zoom|snap|lock|launch|next|previous|new|run|calculate|"
+                       r"convert|define|teach|quiz|help|raise|lower|increase|decrease|skip|enter|hide|cancel|volume|brightness|select|choose|pick|"
+                       r"tab|right[- ]click|double[- ]click|hover|undo|back|full ?screen)\b|minimi\w*|maximi\w*|summari\w*|"
+                       r"(?:the )?(?:first|second|third|fourth|fifth|last) (?:tab|one|video|chat|link|result)\b)")
 STOP_LISTENING = re.compile(r"stop listening|go to sleep|(?:turn off |disable |stop )?hands? ?free(?: mode)?(?: off)|(?:turn off|disable|stop) hands? ?free(?: mode)?")
 
 

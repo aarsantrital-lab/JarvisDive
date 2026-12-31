@@ -391,6 +391,7 @@ class Notch:
         self.badges = self.numbers.show_points
         self.in_session = lambda: False
         self.shell.blocked = lambda: self.card.isVisible() or self.numbers.isVisible()
+        self.card.hide_timer.timeout.connect(lambda: self._clear("Need you"))
         self.shell.show()
         theme.listeners.append(self.apply_look)
 
@@ -401,6 +402,8 @@ class Notch:
     def status(self, state, label="", detail=""):
         s = self.shell
         s.waveform, s.acting = state == "listening", state == "acting"
+        if s.acting:
+            s.armed = False                 # our own click may leave the pointer on the pill
         s.label = {"listening": "Listening", "acting": label, "asking": "Need you"}.get(state, label)
         if state != "asking":
             self.arrows.hide()
