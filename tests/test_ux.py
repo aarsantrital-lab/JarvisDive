@@ -57,3 +57,12 @@ def test_overheard_words_cannot_start_a_game():
     with pytest.raises(planner.PlanError):
         planner.validate(reply, "48 game", set())
     assert planner.validate(reply, "play 2048 for me", set())[0] == "steps"
+
+
+@pytest.mark.parametrize("override, host", [("wss://eu.example.test/v1/listen", "eu.example.test"), ("", "api.deepgram.com")])
+def test_deepgram_address_keeps_its_settings(monkeypatch, override, host):
+    from jarvis.adapters import stt_deepgram
+    monkeypatch.setenv("DEEPGRAM_URL", override)
+    monkeypatch.setattr(stt_deepgram.threading.Thread, "start", lambda self: None)
+    url = stt_deepgram.Stream({"model": "nova-3"}, [], lambda event: None).url
+    assert url.startswith(f"wss://{host}/v1/listen?model=nova-3&")
