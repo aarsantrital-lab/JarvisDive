@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.png" alt="JarvisDive logo" width="128">
+
 <img src="docs/assets/banner.png" alt="JarvisDive: talk to your Windows PC. It acts while you're still speaking." width="760">
 
 [Get started](#get-started) · [How it works](#how-it-works) · [Commands](docs/COMMANDS.md) · [Contributing](#contributing)
