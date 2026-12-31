@@ -97,3 +97,7 @@ removed first.
 `memory.md` holds facts about you and `soul.md` sets how JARVIS talks (copy `soul.example.md`); both stay on your computer and out of git. Both are sent to the AI model with questions, so keep secrets out. Say "remember that ...", "what do you know about me" or "forget about ..." (only removes things you told it by voice).
 
 Put `name:` and `city:` in `config/settings.yaml` for greetings and weather.
+
+## The island
+Rest the pointer on the notch to open it: timers (pause, +1 minute, cancel), stopwatch, pomodoro, music (previous, play, next) and
+Mic, Today, Settings and Type buttons. It stays click-through until it opens.

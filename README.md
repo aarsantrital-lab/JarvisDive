@@ -15,6 +15,7 @@ JarvisDive is a voice-first assistant for daily use and study. Say **"hey jarvis
 - **Local-first router.** Most commands never reach a language model.
 - **Clause-by-clause execution.** "Open YouTube, search lofi and play the first one" runs one step at a time as you speak.
 - **Sees the screen.** It clicks by name or position, and numbers everything when a name isn't enough.
+- **A Dynamic Island.** The notch shows timers and music live, and opens into controls when you rest the pointer on it.
 - **Asks first.** Sending, deleting, buying and shutting down wait for your yes.
 - **Free to run.** It uses free tiers and credits, with fallbacks when one provider is down.
 - **More built in.** Timers, alarms, notes, to-dos, study tools, themes, an animated pointer, chess (against computers only) and 2048.
