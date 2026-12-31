@@ -18,6 +18,7 @@ from . import config, system, theme, winio
 from .adapters.base import Chain
 from .audio import Listener, Sounds
 from .cursor import Cursor
+from .brand import mark
 from .desk import Desk
 from .timer_ui import TimerCards
 from .features import clock
@@ -83,12 +84,7 @@ def icon(color):
     pix = QPixmap(64, 64)
     pix.fill(Qt.transparent)
     p = QPainter(pix)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor("#000"))
-    p.drawEllipse(2, 2, 60, 60)
-    p.setBrush(QColor(color))
-    p.drawEllipse(20, 20, 24, 24)
+    mark(p, 64, color)
     p.end()
     return QIcon(pix)
 
@@ -172,6 +168,7 @@ def run():
         mic_error = str(e)
         log.error("voice unavailable: %s", e)
 
+    app.setWindowIcon(icon(accent()))
     tray = QSystemTrayIcon(icon(accent()))
     theme.listeners.append(lambda: tray.setIcon(icon("#f87171" if listener.muted else accent())))
     menu = QMenu()
