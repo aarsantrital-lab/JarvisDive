@@ -71,6 +71,7 @@ def _units(text):
 def score(query, name):
     """How well a spoken name fits a label, also trying the spoken numbers as digits."""
     n = _units(" ".join(unicodedata.normalize("NFKC", name).lower().split())).removeprefix("active ")   # decorative fonts, online badge
+    n = re.sub(r"\b(?:an?|the) ", "", n)          # parse() drops articles from what was said, so drop them here too
     best = max(_score(q, n) for q in {query, _units(digits(query))})
     words = [w for w in _units(digits(query)).split() if len(w) > 1]
     if not best and len(words) >= 4 and sum(w in n for w in words) >= 0.6 * len(words):
@@ -147,6 +148,13 @@ class Grounder:
         self.bridge, self.check = bridge, check        # check() raises when the user said stop
 
     def find(self, hwnd, spoken):
+        began = time.perf_counter()
+        found = self._find(hwnd, spoken)
+        log.info("ground %r: %d via %s in %.2fs %s", spoken, len(found), found[0].source if found else "none",
+                 time.perf_counter() - began, [t.name[:30] for t in found[:5]] if len(found) > 1 else "")
+        return found
+
+    def _find(self, hwnd, spoken):
         """Matches from UIA, else OCR, else one Holo location. Empty list means not on screen."""
         query, _, index = parse(spoken)
         described = query in DESCRIPTIONS or (index is not None and query.split()[-1:] and query.split()[-1] in DESCRIPTIONS)
@@ -160,13 +168,15 @@ class Grounder:
                 return found
         self.check()
         image, rect = self.bridge.safe_image(hwnd)
+        began = time.perf_counter()
         blocks = [] if described else self.bridge.read_text(image, rect[:2])
+        log.info("ocr: %d blocks in %.2fs", len(blocks), time.perf_counter() - began)
         if found := rank(spoken, [(t, "text", (x + w // 2, y + h // 2), "ocr") for t, (x, y, w, h) in blocks]):
             return found
         # Nothing is spelled that way: offer on-screen names that sound like it, and let the user pick.
         names = [(e.name, e.role, e.center) for e in page if e.name and e.role in CLICKABLE and not e.password]
         if close := alike(query, names):
-            if len(close) == 1 and close[0][0] >= 0.9:
+            if len(close) == 1 and close[0][0] >= 0.8:
                 return [Target(close[0][1][0], close[0][1][1], close[0][1][2], "sound", 1.0)]
             if len(query.split()) <= 3 and close[0][0] >= 0.66:
                 found = [Target(n, r, c, "sound", s) for s, (n, r, c) in close]

@@ -3,7 +3,9 @@ import json
 import logging
 import os
 import queue
+import socket
 import threading
+import time
 import urllib.parse
 
 from websockets.sync.client import connect
@@ -25,14 +27,13 @@ class Stream:
                   ("sample_rate", 16000), ("channels", 1), ("interim_results", "true"), ("smart_format", "true"),
                   ("endpointing", cfg.get("endpointing_ms", 400)), ("utterance_end_ms", 1000), ("vad_events", "true")]
         params += [("keyterm", t) for t in kt.fit([terms])]
-        self.url = cfg.get("url", "wss://api.deepgram.com/v1/listen") + "?" + urllib.parse.urlencode(params)
+        self.url = cfg.get("url", "wss://api.in.deepgram.com/v1/listen") + "?" + urllib.parse.urlencode(params)
         threading.Thread(target=self._run, daemon=True, name="stt").start()
 
     def _run(self):
         try:
             key = os.environ[self.cfg["key_env"]]
-            with connect(self.url, additional_headers={"Authorization": f"Token {key}"},
-                         open_timeout=self.cfg.get("timeout", 8)) as ws:
+            with self._connect(key) as ws:
                 self.ws = ws
                 reader = threading.Thread(target=self._read, args=(ws,), daemon=True)
                 reader.start()
@@ -46,6 +47,19 @@ class Stream:
         except Exception as e:
             if not self.closed:
                 self.on_event(("error", f"Deepgram: {e}"))
+
+    def _connect(self, key):
+        """Retry a network blip with backoff; speech queues up meanwhile."""
+        host = urllib.parse.urlsplit(self.url).hostname
+        for wait in (0.5, 1, 2, 4, None):
+            try:
+                return connect(self.url, additional_headers={"Authorization": f"Token {key}"}, open_timeout=self.cfg.get("timeout", 8))
+            except OSError as e:
+                what = "DNS lookup failed" if isinstance(e, socket.gaierror) else "connect failed"
+                log.warning("%s for %s: %s", what, host, e)
+                if wait is None or self.closed:
+                    raise
+                time.sleep(wait)
 
     def _read(self, ws):
         try:

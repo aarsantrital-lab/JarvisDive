@@ -233,6 +233,10 @@ class Listener:
         if self.stopped_text and TAIL.sub("", normalize(clause)).lower() == self.stopped_text:
             self.stopped_text = ""
             return                          # already acted on from the partial
+        key, now = TAIL.sub("", normalize(clause)).lower(), time.monotonic()
+        last, self.last_clause = getattr(self, "last_clause", ("", 0.0)), (key, now)
+        if key == last[0] and now - last[1] < 1.5 and re.match(r"(?:open|launch|start|switch to|play) ", key):
+            return
         self.pipeline.submit(self.keyterms.correct(clause))
 
     def on_event(self, event):

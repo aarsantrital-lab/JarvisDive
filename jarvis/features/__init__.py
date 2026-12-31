@@ -49,13 +49,16 @@ def match(body):
     if m(r"(?:clear|empty|delete|remove)(?: all)?(?: of)?(?: my| the)? (?:to ?-?do list|to ?-?dos|tasks)"):
         return act("todo_clear", "Clear your to-do list", confirm=True)
 
+    if m(r"(?:open|launch|go to)(?: the| a)? 2,?048(?: game)?"):
+        return act("open_url", "Opening 2048", url="play2048.co")
+
     # choosing by number or position
     if m(r"(?:(?:so|now|can you|please|no|yeah|just|like)[,.]? )*(?:(?:show|put|give)(?: me)?(?: the| some)? numbers|numbers|"
          r"number (?:everything|them|all(?: of)?(?: the)?(?: \w+)?|(?:the|every) [\w ]+?))(?: (?:on|for|at) .+)?") or m(r".*\bnumber everything"):
         return act("show_numbers", "Numbering")
     if m(r"(?:show|list|number)(?: me)?(?: my| the)? (?:chats|conversations|dms)"):
         return act("show_numbers", "Numbering chats", rows=True)
-    if m(r"(?:hide|remove|clear)(?: the)? numbers"):
+    if m(r"(?:hide|remove|clear)(?: all)?(?: of)?(?: the)? numbers"):
         return act("hide_numbers", "Hiding")
     if x := m(rf"(?:(?:open|click|tap|select|go to)(?: on)? )?(?:the )?{ORDINAL} {LIST_WORDS}(?: (?:in|on) (?:the )?list)?"):
         return act("open_row", "Opening", n=ordinal(x[1]))

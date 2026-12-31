@@ -61,6 +61,7 @@ def respell(text):
     text = re.sub(r"(?i)\b(first|second|third|fourth|fifth|last|top) (?:ad|add|chad)\b", r"\1 chat", text)    # "chat" heard as "ad"
     text = re.sub(r"(?i)\b(youtube|instagram) dev\b", r"\1 tab", text)
     text = re.sub(r"(?i)\bto do to do\b", "to do", text)
+    text = re.sub(r"(?i)\b(switch to (?:the )?(?:first|second|third|last)) time\b", r"\1 tab", text)
     return re.sub(r"[A-Za-z]+", fix, text)
 
 

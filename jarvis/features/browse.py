@@ -220,6 +220,39 @@ class Browse:
             found = [e for e in found if e.name.lower() == "unlike"] or found      # YouTube's button keeps one name and toggles
         return self.click_at("Unlike" if undo else "Like", max(found, key=lambda e: e.rect[2] * e.rect[3]).center)
 
+    def youtube_volume(self, level):
+        """Set the YouTube player's own slider and read it back. None when there is no player to drive."""
+        import uiautomation as auto
+        windows = [winio.foreground(), *winio.windows()]
+        hwnd = next((w for w in windows if winio.process_name(w) in winio.BROWSERS and "youtube" in winio.title(w).lower()), None)
+        if not hwnd or not winio.focus(hwnd):
+            return None
+        page_elements(hwnd)             # the browser only builds the page tree once asked
+        with auto.UIAutomationInitializerInThread():
+            root = auto.ControlFromHandle(hwnd)
+            mute = root.ButtonControl(searchDepth=60, RegexName=r"(?i)(un)?mute \(m\)")
+            slider = root.SliderControl(searchDepth=60, Name="Volume")
+            if not mute.Exists(1, 0.2) or not slider.Exists(0.5, 0.1):
+                return None
+            box = mute.BoundingRectangle
+            winio.move(box.left + box.width() // 2, box.top + box.height() // 2)      # hovering unfolds the slider
+            if not winio.wait_for(lambda: slider.BoundingRectangle.width() > 20, 2, self.halted):
+                return Result(False, "YouTube's volume slider didn't open")
+
+            def value():
+                return slider.GetPattern(auto.PatternId.RangeValuePattern).Value
+            box = slider.BoundingRectangle
+            x = box.left + box.width() * level / 100
+            for _ in range(4):
+                self.check()
+                winio.click(int(min(max(x, box.left + 1), box.right - 1)), box.top + box.height() // 2)
+                winio.wait_for(lambda: False, 0.25, self.halted)
+                got = value()
+                if abs(got - level) <= 2:
+                    break
+                x += box.width() * (level - got) / 100
+        return Result(abs(got - level) <= 3, f"YouTube player {got:.0f}%")
+
     def _go_home(self, hwnd, target):
         """"click home" or "click Hamrobazaar" when there is no such label: the site's front page."""
         host = urllib.parse.urlsplit("https://" + re.sub(r"^https?://", "", winio.address_bar(hwnd) or "")).hostname or ""

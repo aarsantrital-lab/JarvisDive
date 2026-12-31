@@ -288,8 +288,10 @@ class Executor(ScreenActions, Features, Games):
 
     def do_volume(self, level, app=""):
         apps = {"youtube": winio.BROWSERS, "video": winio.BROWSERS, "spotify": {"spotify.exe"}, "song": {"spotify.exe"} | winio.BROWSERS}
+        if app in ("youtube", "video") and (result := self.youtube_volume(level)):
+            return result
         got = winio.set_volume(level / 100, apps.get(app, ()))
-        label = f"{app} volume" if app in apps else "Volume"
+        label = "Browser volume" if app in ("youtube", "video") else f"{app} volume" if app in apps else "Volume"
         if got is None:
             return Result(False, f"{app} isn't playing anything")
         return Result(abs(got * 100 - level) <= 2, f"{label} {round(got * 100)}%")

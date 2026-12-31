@@ -2,6 +2,7 @@
 import html
 import logging
 import re
+import time
 import urllib.parse
 
 import requests
@@ -40,11 +41,17 @@ class ScreenActions:
             return self.do_pick(int(n[1]) if n[1].isdigit() else words.index(n[1].lower()) + 1) if self.numbers else self.do_show_numbers()
         if not hover and re.fullmatch(r"(?i)(?:(?:a|the|my) )?(?:instagram )?(?:chats?|conversations?)", target):
             return self.do_open_row(None)
+        if not hover and winio.process_name(hwnd) in winio.BROWSERS:
+            if "youtube" in winio.title(hwnd).lower():          # YouTube calls its hamburger "Guide"
+                target = re.sub(r"(?i)\b(?:hamburger(?: menu)?|three lines|youtube menu)\b", "guide", target)
+            if (home := HOME.fullmatch(target)) and self._go_home(hwnd, (home[1] or "homepage").replace(" ", "")):
+                return Result(True, "Went to the home page")
         if re.fullmatch(r"(?:the )?(?:windows )?desktop", target.lower()):
             return self._click_desktop(button)
         if (button, count) != ("left", 1):          # "double click the first file"
             if found_item := self._nth_item(hwnd, target):
                 return self._press(hwnd, found_item.name or target, found_item.center, target, button, count, confirmed, hover, False, "item")
+        began = time.perf_counter()
         grounder = Grounder(self.bridge, self.check)
         found = grounder.find(hwnd, target)
         self.check()
@@ -73,7 +80,9 @@ class ScreenActions:
             t = grounder.hover_verify(hwnd, t)
             if not t:
                 return Result(False, f"I couldn't pin down {target}, so I didn't click")
-        return self._press(hwnd, t.name, t.center, target, button, count, confirmed, hover, t.consequential, t.source)
+        result = self._press(hwnd, t.name, t.center, target, button, count, confirmed, hover, t.consequential, t.source)
+        log.info("click %r took %.2fs, ok=%s", target, time.perf_counter() - began, result.ok)
+        return result
 
     def _nth_item(self, hwnd, target):
         m = re.fullmatch(r"(?i)(?:the )?(first|second|third|fourth|fifth|last) (\w+)", target)
@@ -273,6 +282,9 @@ class ScreenActions:
         self.check()
         opened = self.do_open_url(f"https://www.youtube.com/watch?v={entry[1]}")
         return Result(opened.ok, f"{name}: {html.unescape(entry[2])} ({entry[3]})" if opened.ok else opened.message)
+
+
+HOME = re.compile(r"(?i)(?:the )?(?:([\w.]+?)(?:'s)? )?(?:home ?page|home screen|main page|logo)(?: button| icon)?")
 
 
 def _where(center, hwnd):
