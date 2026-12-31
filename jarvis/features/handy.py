@@ -158,6 +158,11 @@ class Handy:
         winio.press("ctrl+c")
         return Result(True, "Copied everything")
 
+    def do_volume_step(self, delta):
+        level = max(0, min(100, round(winio.get_volume() * 100) + int(delta)))
+        got = winio.set_volume(level / 100)
+        return Result(got is not None and abs(got * 100 - level) <= 2, f"Volume {round((got or 0) * 100)}%")
+
     def do_mute(self, on=True):
         winio.set_mute(on)
         return Result(winio.get_mute() == on, "Muted" if on else "Sound on")

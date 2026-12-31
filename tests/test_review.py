@@ -138,7 +138,7 @@ def test_negations_and_questions_never_act(clause):
 
 
 @pytest.mark.parametrize("clause,action", [
-    ("close the tab of youtube", "close_tab"), ("cancel the shutdown", "cancel_shutdown"), ("skip the ad", "click"), ("volume down 10", "media"),
+    ("close the tab of youtube", "close_tab"), ("cancel the shutdown", "cancel_shutdown"), ("skip the ad", "click"), ("volume down 10", "volume_step"),
     ("search this page for osmosis", "find_on_page"), ("search in downloads for resume", "find_file"), ("write down buy eggs", "note"),
     ("put buy milk in my to do list", "note"), ("read my to do list to me", "notes"), ("i borrowed 500 from ram", "khata_add"),
     ("click the 3rd one", "open_result"), ("open the gmail tab", "switch_tab"), ("how many rupees is 20 dollars", "currency"),

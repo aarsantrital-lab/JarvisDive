@@ -106,9 +106,10 @@ def exact(text):
         return Route("ignore")              # a stray "one" with nothing to choose
     if m(r"(?:delete|clear|erase|remove) (?:everything|all(?: of)?(?: (?:this|the|that))?(?: text)?(?: off)?|(?:this|the) text)") or m(r"clear (?:this|it|the (?:text|message|box))"):
         return act("clear_text", "Delete all the text in this box", confirm=True)
-    if x := m(r"(?:(?:turn|increase|decrease|reduce|lower) )?(?:the )?volume (up|down)(?: by)? ?\d{1,3}") or m(r"(increase|decrease|reduce|lower) (?:the )?volume by \d{1,3}"):
+    if x := m(r"(?:(?:turn|increase|decrease|reduce|lower|raise) )?(?:the )?volume (?:up|down)(?: by)? ?(\d{1,3}) ?(?:%|percent)?") or \
+            m(r"(?:increase|decrease|reduce|lower|raise) (?:the )?volume by (\d{1,3}) ?(?:%|percent)?"):
         down = re.search(r"\b(?:down|decrease|reduce|lower)\b", t)
-        return act("media", "Volume", key="volumedown" if down else "volumeup")
+        return act("volume_step", "Volume", delta=-int(x[1]) if down else int(x[1]))
     if x := m(r"(?:set |change |put |turn |make )?(?:(?:the|my) )?(?:(?:windows|laptop|pc) )?(?:(system|youtube|video|spotify|song)(?: song| video)? )?volume (?:(?:down |up )?(?:to |at ))?(?:a )?(\d{1,3}) ?(?:%|percent)?"):
         if int(x[2]) <= 100:
             return act("volume", f"Volume {x[2]}%", level=int(x[2]), app=x[1] or "")

@@ -78,3 +78,16 @@ def test_restarting_jarvis_is_not_restarting_the_pc():
     box = handy.Handy()
     box.ui_call = asked.append
     assert box.do_restart_jarvis().ok and asked == ["restart"]
+
+
+@pytest.mark.parametrize("said, delta", [("volume up by 20", 20), ("lower the volume by 30 percent", -30), ("turn volume down 10", -10)])
+def test_volume_by_an_amount(said, delta):
+    from jarvis import router
+    assert router.exact(said).args["delta"] == delta
+
+
+def test_volume_step_stays_in_range(monkeypatch):
+    set_ = []
+    monkeypatch.setattr(handy.winio, "get_volume", lambda: 0.9)
+    monkeypatch.setattr(handy.winio, "set_volume", lambda level: set_.append(level) or level)
+    assert handy.Handy().do_volume_step(20).message == "Volume 100%" and set_ == [1.0]
