@@ -25,6 +25,10 @@ LEVELS = {"max": 100, "full": 100, "maximum": 100, "half": 50, "medium": 50, "mi
 
 def match(body):
     t = body.lower().replace("\u2019", "'")
+    if x := re.fullmatch(r"(?:turn )?(?:(?:the |my )?brightness (up|down)|(increase|raise|decrease|reduce|lower)(?: the| my)? brightness)"
+                         r" by (\d{1,3}) ?(?:%|percent)?", t):
+        down = (x[1] or x[2]) in ("down", "decrease", "reduce", "lower")
+        return act("brightness", "Brightness", step=-int(x[3]) if down else int(x[3]))
     words = "|".join(LEVELS)
     if x := re.fullmatch(rf"(?:(?:set|put|turn|make|increase|decrease)(?: the| my)? )?(?:({words}) (volume|brightness)|(volume|brightness) (?:to |at )?(?:the )?({words})|"
                          rf"(volume|brightness) all the way (up|down))", t):

@@ -91,3 +91,8 @@ def test_volume_step_stays_in_range(monkeypatch):
     monkeypatch.setattr(handy.winio, "get_volume", lambda: 0.9)
     monkeypatch.setattr(handy.winio, "set_volume", lambda level: set_.append(level) or level)
     assert handy.Handy().do_volume_step(20).message == "Volume 100%" and set_ == [1.0]
+
+
+@pytest.mark.parametrize("said, step", [("increase brightness by 30", 30), ("lower the brightness by 10 percent", -10), ("turn brightness up by 5", 5)])
+def test_brightness_by_an_amount(said, step):
+    assert match(said).args["step"] == step
