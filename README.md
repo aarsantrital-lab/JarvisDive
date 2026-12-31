@@ -1,129 +1,121 @@
-# JARVIS
+<div align="center">
 
-A Windows 10 voice assistant for daily use and study. Say **"hey jarvis"**, then talk normally. It acts clause by clause,
-checks what happened on screen, and asks before anything it can't take back.
+# JarvisDive
 
-## Start
-1. Double-click `start.cmd` (the first run creates `.venv` and installs `requirements.txt`).
-2. Paste your keys in the setup window, watch the mic bar move, say "hey jarvis".
-3. Tray icon: Spotlight, Study hub, Pomodoro, Settings, Tools, mic mute, health check, start with Windows, quit.
+**Talk to your Windows PC. It acts while you're still speaking.**
 
-Keys live in `.env`: `DEEPGRAM_API_KEY` (voice), `GEMINI_API_KEY` / `GROQ_API_KEY` / `OPENROUTER_API_KEY` / `FREELLMAPI_API_KEY` (planner),
-`HAI_API_KEY` (screen vision), `GMAIL_ADDRESS` + `GMAIL_APP_PASSWORD` (mail). Without Deepgram, typing still works.
+[Get started](#get-started) · [How it works](#how-it-works) · [Commands](docs/COMMANDS.md) · [Contributing](#contributing)
 
-| Hotkey | |
+</div>
+
+> [!WARNING]
+> JarvisDive is early and changing fast. It is built and tested on one Windows 10 laptop, and it controls your real mouse and keyboard.
+
+JarvisDive is a voice-first assistant for daily use and study. Say **"hey jarvis"**, then talk normally.
+
+- **In-house clause model.** A 1.42M-parameter intent classifier, trained for this project, runs on your CPU through ONNX.
+- **Local-first router.** Most commands never reach a language model.
+- **Clause-by-clause execution.** "Open YouTube, search lofi and play the first one" runs one step at a time as you speak.
+- **Sees the screen.** It clicks by name or position, and numbers everything when a name isn't enough.
+- **Asks first.** Sending, deleting, buying and shutting down wait for your yes.
+- **Free to run.** It uses free tiers and credits, with fallbacks when one provider is down.
+- **More built in.** Timers, alarms, notes, to-dos, study tools, themes, an animated pointer, chess (against computers only) and 2048.
+
+## Get started
+
+You need Windows 10 or 11, Python 3.12 and a microphone.
+
+```powershell
+git clone https://github.com/aarsantrital-lab/JarvisDive
+cd JarvisDive
+copy .env.example .env   # add your keys, or use the setup window
+.\start.cmd
+```
+
+The first run creates `.venv` and installs the requirements.
+
+| Hotkey | Action |
 |---|---|
-| Ctrl+Alt+Space | Spotlight |
-| Ctrl+Alt+X | stop everything |
-| Ctrl+Alt+M | mute the mic |
+| Ctrl+Alt+Space | Spotlight (type instead of talking) |
+| Ctrl+Alt+X | Stop everything |
+| Ctrl+Alt+M | Mute the mic |
 
-## What to say
+```text
+open notepad and spotify
+click the second video
+set a timer for five minutes
+show numbers                  then say "seven"
+quiz me on this page
+```
 
-**Windows and apps.** open notepad and spotify · switch to antigravity · maximize this · snap left · minimize everything else ·
-close notepad · open downloads folder
+The full list is in [docs/COMMANDS.md](docs/COMMANDS.md).
 
-**Tabs.** third tab · close this tab · close tab 3 · close the 2nd duplicate tab · reopen the closed tab · next tab
+## How it works
 
-**By position.** click the first video · play the second reel · open the third result · click the last link · the first post ·
-open the first chat
+```mermaid
+flowchart LR
+    A[Wake word<br>on device] --> B[Deepgram<br>speech to text]
+    B --> C[Clause segmenter]
+    C --> D{Rules}
+    D -- match --> H[Executor]
+    D -- miss --> E{Clause model<br>on device}
+    E -- confident --> H
+    E -- unsure or complex --> F[LLM planner<br>with fallbacks]
+    F --> G[Plan validator]
+    G --> H
+    H --> I[Check the screen]
+```
 
-**When you can't say a name.** show numbers, then "seven" · show chats, then "two" · "open the chat with Sam"
+### The clause model
 
-**Screen and keyboard.** click the subscribe button · type … · scroll to the bottom · copy · paste · zoom in ·
-find "mitochondria" on this page · delete everything
+It sorts each clause into one of 33 intents, including "not finished yet" and "nothing to do", so the assistant knows when to wait.
 
-**Files.** save this · save it as essay in documents (never overwrites without a new name) · make a folder called Physics ·
-save a screenshot. If an app asks "save changes?" on closing, JARVIS reads you its buttons.
+| | |
+|---|---|
+| Parameters | 1.42M |
+| Training clauses | 467,594 |
+| Test accuracy | 99.94% |
+| Hard, unseen English | 71.4% |
+| Inference | under 1 ms per clause on a Ryzen 5 PRO 4650U |
 
-**Paint.** draw a house · draw a cat · draw a water molecule · write "hello class" in paint · clear the canvas
+The hard-set number is why the model doesn't work alone: below its confidence threshold, the clause goes to the planner or JarvisDive asks you. The training data and notebook are not in this repository yet.
 
-**Terminal.** run git status · execute dir in powershell · open terminal in downloads.
-Read-only commands run at once; everything else waits for your yes.
+### The router
 
-**Web and media.** open youtube, search Bijan Bowen, latest video? · play lofi on youtube · play One Dance on spotify ·
-price of wireless mouse on Daraz · summarize this page · compare these tabs · set volume to 30%
+1. **Rules** handle known phrasings, including common mishearings. A corrected spelling can never trigger a risky action.
+2. **The clause model** handles other wordings when it is confident and clearly ahead of its second guess.
+3. **The planner** handles long or multi-step requests. Its plan is validated before anything runs.
 
-**Everyday.** set a timer for five minutes · remind me to call mom at 6 pm · take a note … · add … to my to-do list ·
-I spent 300 on lunch · Ram owes me 500 · what's 15% of 2400 · convert 100 dollars to rupees · why is my laptop slow
-
-**Study.** start a pomodoro (or "a 50 10 pomodoro") · open study hub · my physics exam is on 5 March · how much did I study ·
-what is osmosis · define entropy · explain this selection · read that aloud · save this slide to my notes ·
-teach me … · quiz me on this page · make flashcards about … · review flashcards
-
-**AI tools.** ask chatgpt how mitosis works · tell antigravity to add tests (typed as a draft; say "send" to submit)
-
-**Plan and keep.** make a study plan for physics · start a physics pomodoro · save this page for later · show my reading list ·
-show clipboard history · paste item 2 · put notepad and youtube side by side
-
-**Your own.** when I say work time, open notepad and open spotify · save the last 3 commands as study routine
-
-**Follow-ups.** close it · undo that · again · no wait, tomorrow · stop
-
-"what can you do" shows this list on screen.
-
-## Daily-life tools
-Weather and news, today's Nepali date (and AD/BS conversion), world clock, Wikipedia, shopping list, habit streaks,
-journal, water/eye/posture reminders, bill split and tip, loan EMI, QR codes, passwords, speed test, pixel colour,
-stopwatch, countdowns, coin and dice. All free. The Tools page in Settings lists them with what to say.
-
-## Your day
-"open my planner" (or tray > Today) shows the clock and Nepali date, live timers, alarms, reminders, to-dos, notes,
-shopping and what's coming up. A running timer counts down in the notch; when it rings, say "stop" or "snooze".
-Also: "alarm for 6 am on weekdays", "remind me every 30 minutes to stretch", "pause the music in 20 minutes",
-"make it 10 minutes", "add 5 more minutes", "Ram's birthday is 5 March", "what's on today", "keep my screen on",
-"turn off the screen", "windows dark mode", "shut down the pc in 30 minutes" (asks first).
-In Spotlight: `5m` timer, `t milk` to-do, `r call mom at 6 pm` reminder, `n ...` note, `s ...` shopping, Ctrl+1..9 to run a row.
-
-## Games
-"play chess" plays on any site with a normal board, from the starting position, **only against a computer opponent**
-(it refuses games against people). "play 2048" plays play2048.co and similar. "stop" ends either.
-
-## Making it yours
-Settings (tray, or "open jarvis settings") has themes (Jarvis, Tide, Iris, Rose, Amber, Fern, Christmas, Halloween,
-Tihar, Pixel, or by season), dark/light, glass finish, five notch styles and six cursors. By voice: "christmas theme",
-"light mode", "use the pill notch", "candy cane cursor", "make the cursor faster".
-
-## Hands-free
-Say **"hands free mode"** once; it stays on across restarts. JARVIS then listens without the wake word whenever nothing
-else is playing sound. While a video or song plays, say "hey jarvis" first. "stop listening" turns it off.
-Listening time is billed by Deepgram (about $0.46 an hour out of the free credit).
-
-Also: "open the first chat" / "click on a chat" (Instagram unless another chat app is in front) · "go to messages" ·
-"search for ..." (uses the page's own search box) · "bookmark this" · "save this video to watch later" ·
-"scroll down a bit / a lot" · "close those" · "clear that word" while dictating.
-
-"right click on ..." and "double click on ..." work too; said on their own they click where the pointer is.
-
-JARVIS has its own pointer that stays on screen. It arcs to each target leaving a trail that fades, presses with rings,
-shows chevrons when scrolling and a keycap for shortcuts. It is taken out of screenshots.
-
-Ask any question out loud. Answers that may be out of date (news, latest releases, weather, scores) or that the model isn't
-sure of are looked up on the web with Keenable (free, no key); sources appear under the answer.
-
-## It asks first
-Shutdown, restart, sleep, sending, deleting, submitting, buying, emptying the recycle bin, and terminal commands that change
-anything. There is no default answer.
+On a set of 244 phrasings, the rules and local model get 238 right without any language model (`tests/router_eval.py`).
 
 ## Privacy
-The wake word runs on the laptop. After it, audio goes to Deepgram, and window and tab titles are sent as vocabulary hints.
-Commands the rules don't cover, and questions, go to the planner with the window title and control names. Screenshots go to
-H Company only when a target can't be found by name or you ask about the screen. Passwords, API keys and one-time codes are
-removed first.
 
-## Files and development
-`config/` settings, models, keyterms, profile (for form filling). `data/` log, history, notes, khata, study, reminders.
-Add a model: one file in `jarvis/adapters/` and a line in `config/models.yaml`.
+The wake word and clause model run on your laptop. After the wake word, audio goes to Deepgram. Requests the router can't handle, and questions, go to the planner with the window title and control names. Screenshots go to H Company only when something can't be found by name or you ask about the screen. Passwords, API keys and one-time codes are filtered out first.
 
-`.venv\Scripts\python -m pytest -q tests` runs the unit tests. `tests\router_eval.py` scores the router on 200+ phrasings.
-`tests\live_*.py` drive the real desktop (only when the PC is idle; they refuse to touch windows that were already open).
-`.venv\Scripts\python -m jarvis doctor` checks the setup.
+`soul.md` (how it talks) and `memory.md` (what it knows about you) stay out of git, and are sent with questions.
 
-## Memory and soul
-`memory.md` holds facts about you and `soul.md` sets how JARVIS talks (copy `soul.example.md`); both stay on your computer and out of git. Both are sent to the AI model with questions, so keep secrets out. Say "remember that ...", "what do you know about me" or "forget about ..." (only removes things you told it by voice).
+## Repository
 
-Put `name:` and `city:` in `config/settings.yaml` for greetings and weather.
+| Path | Contents |
+|---|---|
+| `jarvis/` | Router, pipeline, executor, screen control and UI |
+| `jarvis/features/` | Voice features |
+| `jarvis/adapters/` | Wake word, speech, intent, planner, vision and OCR providers |
+| `jarvis/games/` | Chess and 2048 players |
+| `config/` | Models, settings and speech vocabulary |
+| `clause_model_v6.onnx` | The clause model (labels in `labels_v6.json`) |
+| `tests/` | Unit tests, the router evaluation and live desktop tests |
 
 ## Contributing
-Fork, make a branch, run `.venv\Scripts\python -m pytest -q tests`, and open a pull request. Keep keys, personal data and
-anything from `data/` out of commits. Licensed under MIT.
 
+Pull requests are welcome. Fork, make a branch and run:
+
+```powershell
+.venv\Scripts\python -m pytest -q tests
+```
+
+`tests\live_*.py` drive the real desktop, so run them only when the PC is idle. Keep keys and personal data out of commits. `.venv\Scripts\python -m jarvis doctor` checks your setup.
+
+## License
+
+[MIT](LICENSE). The settings design is inspired by PetalPilot.
