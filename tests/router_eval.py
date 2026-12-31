@@ -156,7 +156,7 @@ delete everything > clear_text
 undo that > undo
 turn it down > media
 skip this song > media
-mute > media
+mute > mute
 stop > cancel
 never mind > cancel
 umm idk > ignore
