@@ -2,37 +2,84 @@
 
 <img src="docs/assets/banner-pixel.png" alt="JarvisDive: talk to your Windows PC. It acts while you're still speaking." width="760">
 
-[Get started](#get-started) · [How it works](#how-it-works) · [Commands](docs/COMMANDS.md) · [Contributing](#contributing)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4ADE80)](LICENSE)
+![Platform: Windows 10 and 11](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D4)
+![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB)
+![On-device clause model](https://img.shields.io/badge/clause%20model-1.42M%20params%2C%20on%20device-F5B942)
+[![Stars](https://img.shields.io/github/stars/aarsantrital-lab/JarvisDive?style=flat)](https://github.com/aarsantrital-lab/JarvisDive/stargazers)
+[![Last commit](https://img.shields.io/github/last-commit/aarsantrital-lab/JarvisDive)](https://github.com/aarsantrital-lab/JarvisDive/commits/main)
+
+[Demo](#see-it) · [Agent setup](#set-it-up-with-your-coding-agent) · [Get started](#get-started) · [What to say](#what-to-say) · [How it works](#how-it-works) · [Privacy](#privacy) · [Contributing](#contributing)
 
 </div>
 
 > [!WARNING]
 > JarvisDive is early and changing fast. It is built and tested on one Windows 10 laptop, and it controls your real mouse and keyboard.
 
-JarvisDive is a voice-first assistant for daily use and study. Say **"hey jarvis"**, then talk normally.
+JarvisDive is a voice-first assistant for daily use and study. Say **"hey jarvis"**, then talk normally. It runs each clause as soon as you finish it, checks what happened on screen, and asks before anything it can't take back.
 
-- **In-house clause model.** A 1.42M-parameter intent classifier, trained for this project, runs on your CPU through ONNX.
-- **Local-first router.** Most commands never reach a language model.
-- **Clause-by-clause execution.** "Open YouTube, search lofi and play the first one" runs one step at a time as you speak.
-- **Sees the screen.** It clicks by name or position, and numbers everything when a name isn't enough.
-- **A Dynamic Island.** The notch shows timers and music live, and opens into controls when you rest the pointer on it.
-- **Asks first.** Sending, deleting, buying and shutting down wait for your yes.
-- **Works offline too.** When Deepgram can't be reached, an on-device recognizer takes over. Download it once: `.venv\Scripts\python -m jarvis.adapters.stt_vosk`.
-- **Free to run.** It uses free tiers and credits, with fallbacks when one provider is down.
-- **More built in.** Timers, alarms, notes, to-dos, study tools, themes, an animated pointer, chess (against computers only) and 2048.
+## Highlights
+
+| | |
+|---|---|
+| **In-house clause model** | A 1.42M-parameter intent classifier trained for this project. Runs on your CPU through ONNX. |
+| **Local-first router** | Most commands never reach a language model. |
+| **Clause-by-clause execution** | "Open YouTube, search lofi and play the first one" runs step by step while you speak. |
+| **Sees the screen** | Clicks by name or position, and numbers everything when a name isn't enough. |
+| **Dynamic Island** | Live timers, music and volume. Hover to open controls. |
+| **Works offline** | An on-device recognizer takes over when Deepgram can't be reached. |
+| **Asks first** | Sending, deleting, buying and shutting down wait for your yes. |
+| **Free to run** | Free tiers and credits, with fallbacks when a provider is down. |
+
+## See it
+
+<div align="center">
+
+<img src="docs/assets/island.png" alt="The island: compact with a timer and music, and opened with controls" width="760">
+
+<sub>The island, compact and open (classic and Pixel styles)</sub>
+
+<img src="docs/assets/today.png" alt="The Today window with timers, to-dos, reminders, notes and shopping" width="640">
+
+<sub>"open my planner"</sub>
+
+</div>
+
+## Set it up with your coding agent
+
+Paste this into Kiro, Claude Code, Codex, Cursor or any agent that can run commands on your Windows PC:
+
+```text
+Set up JarvisDive from https://github.com/aarsantrital-lab/JarvisDive on this Windows PC.
+Read AGENTS.md in the repository first and follow it. Ask me for API keys when you need them,
+never print them, and tell me how to start it when you're done.
+```
+
+The agent follows [AGENTS.md](AGENTS.md).
 
 ## Get started
 
-You need Windows 10 or 11, Python 3.12 and a microphone.
+You need Windows 10 or 11, Python 3.12, a microphone and a free [Deepgram](https://console.deepgram.com) key for voice.
 
 ```powershell
 git clone https://github.com/aarsantrital-lab/JarvisDive
 cd JarvisDive
-copy .env.example .env   # add your keys, or use the setup window
-.\start.cmd
+copy .env.example .env    # add your keys here, or use the setup window
+.\start.cmd               # first run creates .venv and installs everything
 ```
 
-The first run creates `.venv` and installs the requirements.
+Optional, for voice without internet (about 36 MB, once):
+
+```powershell
+.venv\Scripts\python -m jarvis.adapters.stt_vosk
+```
+
+| Key | What it's for | Needed? |
+|---|---|---|
+| `DEEPGRAM_API_KEY` | Speech to text | For online voice |
+| `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `FREELLMAPI_API_KEY` | Planner and answers | Any one |
+| `HAI_API_KEY` | Finding things on screen by sight | Optional |
+| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | Mail | Optional |
 
 | Hotkey | Action |
 |---|---|
@@ -40,30 +87,69 @@ The first run creates `.venv` and installs the requirements.
 | Ctrl+Alt+X | Stop everything |
 | Ctrl+Alt+M | Mute the mic |
 
-```text
-open notepad and spotify
-click the second video
-set a timer for five minutes
-show numbers                  then say "seven"
-quiz me on this page
-```
+## What to say
 
-The full list is in [docs/COMMANDS.md](docs/COMMANDS.md).
+| For | Try |
+|---|---|
+| Apps and windows | "open notepad and spotify" · "snap left" · "close this" · "move this to the other screen" |
+| Web | "open Wikipedia and search for Iron Man" · "click the second video" · "copy the link" |
+| Clicking anything | "click subscribe" · "show numbers", then "seven" |
+| YouTube | "set YouTube volume to 30%" · "turn on captions" · "skip forward 10 seconds" |
+| Your day | "set a timer for an hour and a half" · "remind me to call mom at 6 pm" · "open my planner" |
+| Study | "quiz me on this page" · "start a pomodoro" · "teach me osmosis" |
+| PC | "volume up by 20" · "check my internet" · "why is my laptop slow" · "open my latest download" |
+| Itself | "christmas theme" · "use the pill notch" · "hands free mode" · "restart jarvis" |
+
+Full list: [docs/COMMANDS.md](docs/COMMANDS.md). Or say "what can you do".
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A[Wake word<br>on device] --> B[Deepgram<br>speech to text]
-    B --> C[Clause segmenter]
-    C --> D{Rules}
-    D -- match --> H[Executor]
-    D -- miss --> E{Clause model<br>on device}
+    A["Wake word (on device)"] --> B["Speech to text<br>Deepgram, or Vosk offline"]
+    B --> C["Clause segmenter"]
+    C --> D{"Rules"}
+    D -- match --> H["Executor"]
+    D -- miss --> E{"Clause model<br>(on device)"}
     E -- confident --> H
-    E -- unsure or complex --> F[LLM planner<br>with fallbacks]
-    F --> G[Plan validator]
+    E -- unsure or complex --> F["LLM planner<br>with fallbacks"]
+    F --> G["Plan validator"]
     G --> H
-    H --> I[Check the screen]
+    H --> I["Check the screen"]
+    I --> J["Island: status and live activity"]
+```
+
+One command, clause by clause:
+
+```mermaid
+sequenceDiagram
+    participant You
+    participant Ears as Speech to text
+    participant Router
+    participant PC as Your PC
+    You->>Ears: "open Wikipedia and search for Iron Man..."
+    Ears->>Router: clause 1: open Wikipedia
+    Router->>PC: open the site (rules, no model)
+    You->>Ears: "...and click the first result"
+    Ears->>Router: clause 2: search for Iron Man
+    Router->>PC: use the page's own search box
+    PC-->>Router: the address changed, so it worked
+    Ears->>Router: clause 3: click the first result
+    Router->>PC: click, then check again
+    PC-->>You: done
+```
+
+Clicking by name tries the cheapest way first:
+
+```mermaid
+flowchart LR
+    S["click 'subscribe'"] --> U{"Accessibility tree"}
+    U -- found --> K["Click and verify"]
+    U -- no --> O{"Local OCR"}
+    O -- found --> K
+    O -- no --> V{"Vision model<br>(redacted screenshot)"}
+    V -- verified by hover --> K
+    V -- not sure --> N["Number everything,<br>you say a number"]
 ```
 
 ### The clause model
@@ -90,9 +176,26 @@ On a set of 244 phrasings, the rules and local model get 238 right without any l
 
 ## Privacy
 
-The wake word and clause model run on your laptop. After the wake word, audio goes to Deepgram. Requests the router can't handle, and questions, go to the planner with the window title and control names. Screenshots go to H Company only when something can't be found by name or you ask about the screen. Passwords, API keys and one-time codes are filtered out first.
+| Data | Where it goes |
+|---|---|
+| Wake word, clause model, rules | Stay on your laptop |
+| Audio after the wake word | Deepgram, or nowhere when offline speech is used |
+| Questions and requests the router can't handle | Planner, with the window title and control names |
+| Screenshots | H Company, only when a target can't be found by name or you ask about the screen |
+| Passwords, API keys, one-time codes | Removed before anything is sent |
+| `soul.md` (how it talks), `memory.md` (facts about you) | Never committed to git; sent with questions |
 
-`soul.md` (how it talks) and `memory.md` (what it knows about you) stay out of git, and are sent with questions.
+In hands-free mode, speech that doesn't sound like a command is ignored.
+
+## Troubleshooting
+
+| Problem | Try |
+|---|---|
+| "No internet" or `getaddrinfo failed` | Say or type "check my internet". If DNS fails, set Windows DNS to `1.1.1.1`. |
+| No voice at all | Check the mic bar in Setup, and the Deepgram key. Typing with Ctrl+Alt+Space still works. |
+| It can't find something to click | Say "show numbers", then the number. |
+| Something is stuck | Ctrl+Alt+X, or say "restart jarvis". |
+| Anything else | `.venv\Scripts\python -m jarvis doctor` and `data\jarvis.log`. |
 
 ## Repository
 
@@ -101,10 +204,20 @@ The wake word and clause model run on your laptop. After the wake word, audio go
 | `jarvis/` | Router, pipeline, executor, screen control and UI |
 | `jarvis/features/` | Voice features |
 | `jarvis/adapters/` | Wake word, speech, intent, planner, vision and OCR providers |
-| `jarvis/games/` | Chess and 2048 players |
+| `jarvis/island.py` | The Dynamic Island |
+| `jarvis/games/` | Chess (against computers only) and 2048 |
 | `config/` | Models, settings and speech vocabulary |
 | `clause_model_v6.onnx` | The clause model (labels in `labels_v6.json`) |
-| `tests/` | Unit tests, the router evaluation and live desktop tests |
+| `tests/` | 700+ unit tests, the router evaluation and live desktop tests |
+
+## Roadmap
+
+- [x] Offline speech fallback
+- [x] Dynamic Island with live activities
+- [ ] Better offline accuracy for names
+- [ ] Nepali voice commands
+- [ ] Publish the clause model's training notebook
+- [ ] Demo video
 
 ## Contributing
 
@@ -114,8 +227,17 @@ Pull requests are welcome. Fork, make a branch and run:
 .venv\Scripts\python -m pytest -q tests
 ```
 
-`tests\live_*.py` drive the real desktop, so run them only when the PC is idle. Keep keys and personal data out of commits. `.venv\Scripts\python -m jarvis doctor` checks your setup.
+`tests\live_*.py` drive the real desktop, so run them only when the PC is idle. Keep keys and personal data out of commits. Add a model with one file in `jarvis/adapters/` and a line in `config/models.yaml`. [AGENTS.md](AGENTS.md) has more for coding agents.
 
-## License
+## Star history
 
-[MIT](LICENSE). The settings design is inspired by PetalPilot.
+<a href="https://star-history.com/#aarsantrital-lab/JarvisDive&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=aarsantrital-lab/JarvisDive&type=Date&theme=dark">
+    <img alt="Star history chart for JarvisDive" src="https://api.star-history.com/svg?repos=aarsantrital-lab/JarvisDive&type=Date">
+  </picture>
+</a>
+
+## License and credits
+
+[MIT](LICENSE). Built on [openWakeWord](https://github.com/dscripka/openWakeWord), [Vosk](https://alphacephei.com/vosk/), [Deepgram](https://deepgram.com), [RapidOCR](https://github.com/RapidAI/RapidOCR), [Stockfish](https://stockfishchess.org) and [PySide6](https://doc.qt.io/qtforpython-6/). The settings design is inspired by PetalPilot.
