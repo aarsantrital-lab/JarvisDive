@@ -25,6 +25,7 @@ CATALOG = {
     "messages": ("show Instagram direct messages", {}),
     "bookmark": ("bookmark the current browser page", {}),
     "save_playlist": ("save the YouTube video to watch later or a playlist", {"name": "str?"}),
+    "grid": ("lay a numbered grid over the whole screen, for things with no name", {}),
     "show_numbers": ("number everything clickable so the user can pick", {"rows": "bool?"}),
     # apps, web, windows
     "open": ("open an app or a known website by name", {"name": "str"}),

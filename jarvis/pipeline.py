@@ -6,7 +6,8 @@ import re
 import threading
 import time
 
-from . import config, router
+from . import config, fallback, router
+from .results import Result
 from .segment import split
 
 log = logging.getLogger("pipeline")
@@ -28,6 +29,7 @@ STOP_LISTENING = re.compile(r"stop listening|go to sleep|(?:turn off |disable |s
 
 
 GAMES = {"chess", "2048"}
+ACTION_WORD = re.compile(r"(?i)(?:open|close|click|play|scroll|search|start|set|show|switch|turn|go)\b")
 ALONGSIDE = {"media", "volume", "brightness", "look"}          # these touch neither the screen nor the keyboard
 
 
@@ -150,7 +152,9 @@ class Pipeline:
                     self.submit(part, source)
                 return
             route = self.router.route(text)
-            route.said = router.tidy(text)
+            route.said, route.source = router.tidy(text), source
+            if source == "ambient" and route.action == "teach_target" and "jarvis" not in clause.lower():
+                return          # "this is the ..." in a conversation must not teach anything
             if source == "ambient" and not self.pending and not ADDRESSED.match(said) \
                     and (route.kind in ("ask", "wait") or route.action in ("plan", "answer_question", "click", "open", "focus", "switch_tab")):
                 log.info("ignored background talk: %s", said)
@@ -197,6 +201,8 @@ class Pipeline:
                 self.recent = self.recent[-9:] + [router.TAIL.sub("", text)]
                 self.executor.recent = list(self.recent)
                 config.write_json("recent.json", [config.redact(r) for r in self.recent])
+            if route.kind == "ask" and route.trace:
+                fallback.record(route.said, route.trace)
             self._dispatch(route)
 
     def _alongside(self, route):
@@ -370,9 +376,13 @@ class Pipeline:
                 planner = getattr(self.executor, "planner", None)
                 if result.missed and route.said and planner and planner.chain.items:
                     log.info("%s found nothing; asking the planner about %r", route.action, route.said)
-                    route = router.act("plan", "Working it out", goal=route.said)
+                    route = router.Route("act", "plan", {"goal": route.said}, "Working it out", said=route.said, source=route.source,
+                                         trace=[f"{route.action}: found nothing"])
                     result = self.executor.run(route.action, route.args)
                     self._record(route, result)
+                if result.rejected:
+                    fallback.record(route.said or route.say, route.trace + [result.rejected])
+                result = self._escalate(route, result)
                 if result.badges is not None:
                     self.ui.badges(result.badges)
                 if result.panel:
@@ -411,6 +421,19 @@ class Pipeline:
             finally:
                 self.busy, self.running = False, ""
                 self.queue.task_done()
+
+    def _escalate(self, route, result):
+        """A plan that did nothing is not the end: offer numbered ways on, and remember the phrase."""
+        if route.action != "plan" or not route.said or result.options or result.question:
+            return result
+        if result.ok and (result.message or result.panel or result.badges is not None):
+            return result
+        if route.source == "ambient" and not ACTION_WORD.match(route.said):
+            return result           # probably talk, not a request
+        fallback.record(route.said, route.trace + [f"planner: {result.message or 'no action'}"])
+        guesses = [(phrase, guess) for _, phrase, guess in self.router.sound_alikes(route.said.lower())[:3]]
+        why = result.message if not result.ok else "I couldn't work that out"
+        return Result(False, f"{why[:80]}. Pick one, or say it another way", guesses + router.LAST_RESORT)
 
     def _record(self, route, result):
         args = {k: (f"<{len(v)} chars>" if route.action == "type_text" and k == "text" else v)

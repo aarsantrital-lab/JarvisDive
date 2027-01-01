@@ -372,9 +372,18 @@ class Badges(Overlay):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setFont(font(12))
         colours = theme.current()
+        grid = len(self.points) > 200               # the whole-screen grid: small and see-through
+        p.setFont(font(10 if grid else 12))
         for i, point in enumerate(self.points, 1):
+            if grid:
+                box = QRectF(point.x() - 13, point.y() - 7, 26, 14)
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(0, 0, 0, 165))
+                p.drawRoundedRect(box, 4, 4)
+                p.setPen(QColor("white"))
+                p.drawText(box, Qt.AlignCenter, str(i))
+                continue
             box = QRectF(point.x() - 11, point.y() - 9, 22, 18)
             p.setPen(Qt.NoPen)
             p.setBrush(colours.leaf)

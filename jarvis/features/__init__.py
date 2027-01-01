@@ -2,6 +2,7 @@
 import re
 
 from ..router import ORDINAL, ordinal, act
+from ..text import digits
 from .apps import Apps
 from .browse import Browse
 from .daily import NUM, UNIT, Daily, spoken, when
@@ -16,10 +17,11 @@ from . import handy, memory
 from .organize import Organize
 from .pick import LIST_WORDS, NUMBERS, Pick
 from .study import Study
+from .teach import Teach
 from .web import Web
 
 
-class Features(clock.Clock, tools.Tools, Look, Browse, Daily, Web, Mail, Desktop, Extras, Pick, Study, Apps, Draw, Learn, Organize, memory.Memory, handy.Handy):
+class Features(clock.Clock, tools.Tools, Look, Browse, Daily, Web, Mail, Desktop, Extras, Pick, Study, Apps, Draw, Learn, Organize, memory.Memory, handy.Handy, Teach):
     dictating = False
     recent = ()         # last clauses that ran, for "save that as a routine"
 
@@ -324,9 +326,13 @@ def match(body):
 
 def picked_number(said):
     """'7', 'number seven', 'click on 12', 'open three' -> the number, else None."""
-    m = re.fullmatch(r"(?:(?:click|open|tap|select|choose)(?: on)? )?(?:number )?(\d{1,2}|[a-z]+)", said)
-    if not m:
-        return None
+    m = re.fullmatch(r"(?:(?:click|open|tap|select|choose)(?: on)? )?(?:number )?(\d{1,4}|[a-z]+)", said)
+    if not m:       # grid numbers run into the hundreds: "three hundred and five"
+        x = re.fullmatch(r"(?:(?:click|open|tap|select|choose)(?: on)? )?(?:number )?(\w+) hundred(?: and)?(?: ([\w -]+))?", said)
+        if not x or x[1] not in NUMBERS:
+            return None
+        rest = digits(x[2] or "0")
+        return NUMBERS[x[1]] * 100 + int(rest) if rest.isdigit() and int(rest) < 100 else None
     return int(m[1]) if m[1].isdigit() else NUMBERS.get(m[1]) or None
 
 

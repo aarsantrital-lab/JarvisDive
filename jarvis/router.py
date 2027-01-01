@@ -3,6 +3,7 @@ import difflib
 import re
 from dataclasses import dataclass, field
 
+from . import config, fallback
 from .text import LEAD, TAIL, VERBATIM, digits, normalize, tidy
 
 
@@ -15,6 +16,8 @@ class Route:
     options: list = field(default_factory=list)   # [(label, Route)]
     confirm: bool = False
     said: str = ""                 # the user's words, in case the action finds nothing
+    trace: list = field(default_factory=list)     # what each stage tried, for the missed-command log
+    source: str = ""               # voice | typed | ambient | ...
 
 
 def act(action, say, confirm=False, **args):
@@ -285,6 +288,9 @@ def from_model(label, text):
 PLANNED = {"click_target", "hover_target", "drag_target", "react_emoji", "message_person", "form_fill", "file_action"}
 
 
+LAST_RESORT = [("Number the screen", act("show_numbers", "Numbering")), ("Show the grid", act("grid", "Grid"))]
+
+
 class Router:
     def __init__(self, classify, thresholds, planner=lambda: False, names=()):
         from .features import commands      # these import this module, so they load late
@@ -317,7 +323,32 @@ class Router:
         return [clause]
 
     def rules(self, text, body):
-        return self.games.match(body) or self.commands.match(body) or self.features.match(body) or exact(text)
+        from .features import teach
+        return teach.match(body) or self.games.match(body) or self.commands.match(body) or self.features.match(body) or exact(text)
+
+    def phrases(self):
+        """The user's own command names, which sound-alike matching should know about."""
+        from .features import teach
+        return ([f"click {n}" for n in teach.targets()] + list(config.read_json("aliases.json", {}))
+                + [f"run {n} routine" for n in config.read_json("routines.json", {})] + [f"open {n}" for n in self.names()])
+
+    def known_route(self, phrase):
+        if phrase in config.read_json("aliases.json", {}):
+            return act("alias_run", phrase, phrase=phrase)
+        if route := self.rules(phrase, phrase):
+            return route
+        return act("open", f"Opening {phrase[5:]}", name=phrase[5:]) if phrase.startswith("open ") else None
+
+    def sound_alikes(self, said):
+        """[(score, phrase, route)] for harmless commands that sound like what was said."""
+        if VERBATIM.match(said):
+            return []
+        out = []
+        for score, phrase in fallback.candidates(said, self.phrases()):
+            route = self.known_route(phrase)
+            if route and route.kind == "act" and route.action not in RISKY_ACTIONS and not route.confirm:
+                out.append((score, phrase, route))
+        return out
 
     def route(self, clause):
         text = normalize(clause)
@@ -340,6 +371,11 @@ class Router:
             if self.planner():
                 return route
         planning = self.planner()
+        close = self.sound_alikes(body.lower())
+        tried = ["exact: no match", "sound-alike: " + (f"{close[0][1]!r} {close[0][0]:.2f}" if close else "nothing close")]
+        if close and close[0][0] > fallback.CLOSE:
+            _, phrase, route = close[0]
+            return Route("ask", say=f"Did you mean {phrase}?", options=[(f"Yes, {phrase}", route)])
         ranked = self.classify(body.lower())
         (label, p), (second, p2) = ranked[0], ranked[1]
         words = len(body.split())
@@ -362,10 +398,13 @@ class Router:
         if planning:
             if words < 2 and not sure:
                 return Route("ignore")          # a lone misheard word isn't worth a model call
-            return act("plan", "Working it out", goal=body)
-        options = []
+            return Route("act", "plan", {"goal": body}, "Working it out", trace=tried + [f"clause model: {label} {p:.2f}"])
+        guesses = []
         for name in (label, second):
             route = from_model(name, body)
-            if route and route.say not in [o[0] for o in options]:
-                options.append((route.say, route))
-        return Route("ask", say="Which did you mean?" if options else "I didn't get that. Say it another way?", options=options)
+            if route and route.say not in [o[0] for o in guesses]:
+                guesses.append((route.say, route))
+        guesses += [(phrase, route) for _, phrase, route in close[:2] if phrase not in [g[0] for g in guesses]]
+        tried += [f"clause model: {label} {p:.2f}", "planner: not set up"]
+        return Route("ask", say="Which did you mean?" if guesses else "I didn't catch that. Pick one, or say it another way",
+                     options=guesses[:3] + LAST_RESORT, trace=tried)

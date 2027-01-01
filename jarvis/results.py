@@ -12,4 +12,5 @@ class Result:
     badges: list = None                           # screen points to number; [] clears them
     hush: bool = False
     missed: bool = False        # found nothing by that name; the planner may understand it better                           # media is starting: stop listening until the next wake word
+    rejected: str = ""          # not found by any means: why, for the missed-command log
     then: object = None                           # with question=True: answer text -> Route

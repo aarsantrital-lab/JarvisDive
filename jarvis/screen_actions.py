@@ -36,9 +36,11 @@ class ScreenActions:
                 return Result(False, "Click what?", question=True)
             target = self.last_target
         self.last_target = target
-        if not hover and (n := re.fullmatch(r"(?i)(?:number )?(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)", target)):
+        if not hover and (taught := self.taught_click(hwnd, target, button, count, confirmed)):
+            return taught
+        if not hover and (n := re.fullmatch(r"(?i)(?:number )?(\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten)", target)):
             words = "one two three four five six seven eight nine ten".split()
-            return self.do_pick(int(n[1]) if n[1].isdigit() else words.index(n[1].lower()) + 1) if self.numbers else self.do_show_numbers()
+            return self.do_pick(int(n[1]) if n[1].isdigit() else words.index(n[1].lower()) + 1, button, count) if self.numbers else self.do_show_numbers()
         if not hover and re.fullmatch(r"(?i)(?:(?:a|the|my) )?(?:instagram )?(?:chats?|conversations?)", target):
             return self.do_open_row(None)
         if not hover and winio.process_name(hwnd) in winio.BROWSERS:
@@ -53,7 +55,11 @@ class ScreenActions:
                 return self._press(hwnd, found_item.name or target, found_item.center, target, button, count, confirmed, hover, False, "item")
         began = time.perf_counter()
         grounder = Grounder(self.bridge, self.check)
-        found = grounder.find(hwnd, target)
+        try:
+            found = grounder.find(hwnd, target)
+        except (RuntimeError, ValueError, OSError) as e:        # no vision model: still offer numbers and the grid
+            log.warning("grounding failed: %s", e)
+            found = []
         self.check()
         if pick:
             found = [t for t in found if abs(t.center[0] - pick[0]) < 30 and abs(t.center[1] - pick[1]) < 30]
@@ -64,10 +70,14 @@ class ScreenActions:
                 return Result(True, "Went to the home page")
             if not hover and not self.planning:     # not found by name: number everything so it can be picked
                 numbered = self.do_show_numbers()
-                if numbered.ok:
-                    numbered.message = f"I can't see {target}. Say a number"
-                    numbered.ok = False                 # so "click the box and type hi" doesn't type into the wrong place
-                    return numbered
+                if not numbered.ok:
+                    numbered = self.do_grid()
+                    numbered.message = f"I can't see {target}. Say a number on the grid"
+                else:
+                    numbered.message = f"I can't see {target}. Say a number, or 'show grid'"
+                numbered.ok = False                 # so "click the box and type hi" doesn't type into the wrong place
+                numbered.rejected = f"click {target!r}: not in the accessibility tree, OCR or vision"
+                return numbered
             return Result(False, f"I can't see {target}")
         verb = "Hover" if hover else "Click"
         if len(found) > 1:

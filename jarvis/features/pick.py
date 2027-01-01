@@ -10,6 +10,7 @@ from ..bridge import CLICKABLE, Element, elements
 from ..results import Result
 
 log = logging.getLogger("pick")
+NUMBERABLE = CLICKABLE | {"slider", "spinner", "image", "hyperlink", "headeritem", "menu"}
 LIST_WORDS = r"(?:chat|conversation|dm|person|contact|row)"
 NUMBERS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
                                       "sixteen seventeen eighteen nineteen twenty".split())}
@@ -94,7 +95,7 @@ class Pick:
     vocabulary_changed = staticmethod(lambda: None)
 
     def _numbered(self, els, what, page=()):
-        self.numbers = [(*e.center, e.name) for e in els]
+        self.numbers, self.grid_cell = [(*e.center, e.name) for e in els], None
         self.numbered = (winio.foreground(), time.monotonic())
         titles = [row_title(e, page) if page else e.name for e in els]
         self.seen_names = [n for t in titles if 2 < len(n := re.split(r"[,:(\n]| {2}", t)[0].strip()) <= 30][:30]
@@ -113,23 +114,35 @@ class Pick:
             return self._numbered(found, "chats", els)
         found, seen = [], []
         for e in els:
-            if e.role in CLICKABLE and not e.password and not any(abs(e.center[0] - x) < 24 and abs(e.center[1] - y) < 18 for x, y in seen):
+            if e.role in NUMBERABLE and not e.password and not any(abs(e.center[0] - x) < 24 and abs(e.center[1] - y) < 18 for x, y in seen):
                 seen.append(e.center)
                 found.append(e)
-        if len(found) < 3 and self.bridge:          # an app with no accessibility tree: number the text on screen
-            image, rect = winio.window_image(hwnd)      # local OCR only, so no redaction needed
-            found = [Element(t, "text", r, source="ocr") for t, r in self.bridge.read_text(image, rect[:2])]
+        if len(found) < 40 and self.bridge:         # a thin accessibility tree: number the text on screen too
+            try:
+                image, rect = winio.window_image(hwnd)      # local OCR only, so no redaction needed
+                for text, r in self.bridge.read_text(image, rect[:2]):
+                    e = Element(text, "text", r, source="ocr")
+                    x, y, w, h = r
+                    if not any(x - 12 <= a <= x + w + 12 and y - 8 <= b <= y + h + 8 for a, b in seen):
+                        seen.append(e.center)
+                        found.append(e)
+            except Exception as exc:
+                log.warning("couldn't read the screen for numbering: %s", exc)
         if not found:
             return Result(False, "I can't see anything clickable")
-        return self._numbered(found[:60], "things")
+        return self._numbered(found[:150], "things")
 
     def do_hide_numbers(self):
-        self.numbers = ()
+        self.numbers, self.grid_cell = (), None
         return Result(True, "", badges=[])
 
-    def do_pick(self, n):
+    def do_pick(self, n, button="left", count=1):
         if not 0 < n <= len(self.numbers):
             return Result(False, f"There's no number {n}")
+        if self.grid_cell:
+            if time.monotonic() - self.numbered[1] > 60:
+                return self.do_grid()
+            return self.pick_cell(n, button, count)
         x, y, name = self.numbers[n - 1]
         window, shown = self.numbered
         self.numbers = ()
