@@ -30,6 +30,7 @@ STOP_LISTENING = re.compile(r"stop listening|go to sleep|(?:turn off |disable |s
 
 GAMES = {"chess", "2048"}
 ACTION_WORD = re.compile(r"(?i)(?:open|close|click|play|scroll|search|start|set|show|switch|turn|go)\b")
+SCRIPTED = ("routine", "alias")
 ALONGSIDE = {"media", "volume", "brightness", "look"}          # these touch neither the screen nor the keyboard
 
 
@@ -58,6 +59,7 @@ class Pipeline:
         self.followup = None           # (goal, question, expires, then) after something asked the user
         self.last = None               # the last routed action, for "again"
         self.held = None               # steps waiting behind a question an action asked
+        self.backlog = []              # routine steps waiting behind a confirmation
         self.last_clause = time.monotonic()
         self.lock = threading.RLock()
         self.busy, self.running = False, ""
@@ -70,6 +72,8 @@ class Pipeline:
             log.info("clause (%s): %s", source, clause)
             text = router.normalize(clause)
             self.last_clause = time.monotonic()
+            if source in SCRIPTED and self.pending:
+                return self.backlog.append((clause, source))
             if STOP_LISTENING.fullmatch(router.TAIL.sub("", text).lower()):
                 self.halt()
                 return self._enqueue(router.act("hands_free", "Okay", on=False))
@@ -195,6 +199,8 @@ class Pipeline:
             if self.pending and route.action == "plan" and len(said.split()) <= 4:     # "two... no": still choosing
                 return self.ui.status("asking", "Say a number, or cancel")
             self.pending, self.held = None, None          # a new command: whatever was waiting is off
+            if source not in SCRIPTED:
+                self.backlog = []
             if route.kind == "act":
                 self.last = route
             if route.kind == "act" and source in ("voice", "ambient", "typed"):
@@ -227,9 +233,10 @@ class Pipeline:
         elif route and said in router.YES:
             self.pending = None
             self._enqueue(route)
+            self._release()
             return True
         elif said in router.NO:
-            self.pending, self.held = None, None
+            self.pending, self.held, self.backlog = None, None, []
             self.ui.status("idle")
             return True
         elif options and (n := router.choice_number(said)) and -1 <= n <= len(options) and n:
@@ -251,7 +258,7 @@ class Pipeline:
     @staticmethod
     def _risky(route):
         return bool(route.confirm or route.args.get("confirmed")
-                    or route.action in ("chain", "shutdown", "restart", "sleep", "empty_bin", "dialog_button", "terminal", "send", "close_hwnd"))
+                    or route.action in ("chain", "organize_apply", "shutdown", "restart", "sleep", "empty_bin", "dialog_button", "terminal", "send", "close_hwnd"))
 
     def _release(self):
         """Run what was waiting behind an answered question."""
@@ -259,6 +266,10 @@ class Pipeline:
         if held and not self.pending:
             for _, route in held:
                 self._enqueue(route)
+        if self.backlog and not self.pending:
+            waiting, self.backlog = self.backlog, []
+            for clause, source in waiting:
+                self.submit(clause, source)
 
     def expire(self):
         """Called while listening: unanswered questions, quizzes and dictation don't last for ever."""
@@ -350,7 +361,7 @@ class Pipeline:
             self.generation += 1
             self.halt_event.set()
         self._drop_queue()
-        self.pending, self.prefix, self.followup, self.held = None, "", None, None
+        self.pending, self.prefix, self.followup, self.held, self.backlog = None, "", None, None, []
         for name, value in (("dictating", False), ("quiz", None), ("card", None), ("numbers", ())):
             if getattr(self.executor, name, None):
                 setattr(self.executor, name, value)

@@ -267,7 +267,7 @@ class Browse:
                 return Result(True, entry["message"])
         return Result(True, "I haven't said anything yet")
 
-    def youtube_volume(self, level):
+    def youtube_volume(self, level, step=0):
         """Set the YouTube player's own slider and read it back. None when there is no player to drive."""
         import uiautomation as auto
         windows = [winio.foreground(), *winio.windows()]
@@ -288,6 +288,8 @@ class Browse:
 
             def value():
                 return slider.GetPattern(auto.PatternId.RangeValuePattern).Value
+            if step:
+                level = max(0, min(100, round(value()) + step))
             box = slider.BoundingRectangle
             x = box.left + box.width() * level / 100
             for _ in range(4):

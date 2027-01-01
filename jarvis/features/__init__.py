@@ -8,12 +8,15 @@ from .browse import Browse
 from .daily import NUM, UNIT, Daily, spoken, when
 from .desktop import FOLDERS, PAGES, Desktop, field_for
 from .draw import Draw
+from .care import Care
 from .extras import Extras, parse_money
+from .files import Files
+from .gadgets import Gadgets
 from .learn import Learn
 from .look import Look
 from . import clock, look, tools
 from .mail import Mail
-from . import handy, memory
+from . import care, files, gadgets, handy, memory
 from .organize import Organize
 from .pick import LIST_WORDS, NUMBERS, Pick
 from .study import Study
@@ -21,7 +24,7 @@ from .teach import Teach
 from .web import Web
 
 
-class Features(clock.Clock, tools.Tools, Look, Browse, Daily, Web, Mail, Desktop, Extras, Pick, Study, Apps, Draw, Learn, Organize, memory.Memory, handy.Handy, Teach):
+class Features(clock.Clock, tools.Tools, Look, Browse, Daily, Web, Mail, Desktop, Extras, Pick, Study, Apps, Draw, Learn, Organize, memory.Memory, handy.Handy, Teach, Gadgets, Care, Files):
     dictating = False
     recent = ()         # last clauses that ran, for "save that as a routine"
 
@@ -54,7 +57,8 @@ def match(body):
     """body: a normalized clause without trailing punctuation. Returns a Route or None."""
     body = body.replace("\u2019", "'")
     t = body.lower()
-    if route := clock.match(body) or tools.match(body) or look.match(body) or memory.match(body) or handy.match(body):
+    if route := clock.match(body) or tools.match(body) or look.match(body) or memory.match(body) or handy.match(body) \
+            or gadgets.match(body) or care.match(body) or files.match(body):
         return route
 
     def m(pattern):

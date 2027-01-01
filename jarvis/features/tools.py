@@ -599,6 +599,7 @@ class Tools:
         except OSError:
             return Result(False, "I couldn't read the screen here")
         code = f"#{r:02X}{g:02X}{b:02X}"
+        self.picked = (r, g, b)
         self.clipboard(code)
         swatch = f"<span style='background-color:{code}'>{'&nbsp;' * 16}</span>"
         return Result(True, f"{code}, rgb({r}, {g}, {b}). Hex copied", panel=("Colour", [swatch, f"<b>{code}</b>", f"rgb({r}, {g}, {b})"]))

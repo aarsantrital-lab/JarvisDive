@@ -20,7 +20,7 @@ from .audio import Listener, Sounds
 from .cursor import Cursor
 from .brand import mark
 from .desk import Desk
-from .features import clock
+from .features import care, clock
 from .bridge import Bridge as ScreenBridge
 from .executor import Executor
 from .hub import Hub
@@ -348,19 +348,26 @@ def run():
     study_timer = QTimer(interval=500, timeout=pomodoro_tick)
     study_timer.start()
 
-    warned = []
+    watch, heat = care.Watch(), [None]
 
-    def battery():
-        b = psutil.sensors_battery()
-        if b and not b.power_plugged and b.percent <= 20 and not warned:
-            warned.append(1)
+    def warn(messages):
+        for message in messages:
             sounds.play("error")
-            notch.status("asking", f"Battery {b.percent:.0f}%. Plug in the charger")
-            tray.showMessage("JARVIS", f"Battery at {b.percent:.0f}%")
-        elif b and (b.power_plugged or b.percent > 25):
-            warned.clear()
-    battery_timer = QTimer(interval=60_000, timeout=battery)
-    battery_timer.start()
+            notch.status("asking", message)
+            tray.showMessage("JARVIS", message)
+
+    def health():
+        warn(watch.battery(psutil.sensors_battery()) + watch.heat(heat[0]))
+        threading.Thread(target=lambda: heat.__setitem__(0, care.temperature()), daemon=True).start()     # read for the next round
+    health_timer = QTimer(interval=60_000, timeout=health)
+    health_timer.start()
+    health()
+
+    def surface(title, lines):
+        sounds.play("error")
+        notch.status("asking", title)
+        ui.panel(title, [html.escape(line) for line in lines])
+    executor.notify = lambda title, lines: ui.call_.emit(lambda: surface(title, lines))
 
     clipboard = app.clipboard()
     clipboard.dataChanged.connect(lambda: executor.remember_clip(clipboard.text()))

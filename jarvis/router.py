@@ -323,14 +323,14 @@ class Router:
         return [clause]
 
     def rules(self, text, body):
-        from .features import teach
-        return teach.match(body) or self.games.match(body) or self.commands.match(body) or self.features.match(body) or exact(text)
+        from .features import care, teach
+        return teach.match(body) or care.match(body) or self.games.match(body) or self.commands.match(body) or self.features.match(body) or exact(text)
 
     def phrases(self):
         """The user's own command names, which sound-alike matching should know about."""
         from .features import teach
         return ([f"click {n}" for n in teach.targets()] + list(config.read_json("aliases.json", {}))
-                + [f"run {n} routine" for n in config.read_json("routines.json", {})] + [f"open {n}" for n in self.names()])
+                + [f"run {r['name']} routine" for r in config.load("settings").get("routines", []) if isinstance(r, dict)] + [f"open {n}" for n in self.names()])
 
     def known_route(self, phrase):
         if phrase in config.read_json("aliases.json", {}):
