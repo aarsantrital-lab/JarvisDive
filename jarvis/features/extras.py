@@ -213,6 +213,9 @@ class Extras:
             found = aliases.pop(phrase, None)
             config.write_json("aliases.json", aliases)
             return Result(bool(found), f"Forgot {phrase}" if found else f"No alias called {phrase}")
+        from ..router import NO, STOP, YES
+        if phrase.lower().strip(" .") in STOP | YES | NO:
+            return Result(False, f"\u201c{phrase}\u201d already means something to me. Pick another phrase")
         aliases[phrase] = command
         config.write_json("aliases.json", aliases)
         return Result(True, f"When you say {phrase}, I'll {command}"[:120])

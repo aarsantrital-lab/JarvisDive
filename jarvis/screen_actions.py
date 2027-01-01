@@ -40,7 +40,9 @@ class ScreenActions:
             return taught
         if not hover and (n := re.fullmatch(r"(?i)(?:number )?(\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten)", target)):
             words = "one two three four five six seven eight nine ten".split()
-            return self.do_pick(int(n[1]) if n[1].isdigit() else words.index(n[1].lower()) + 1, button, count) if self.numbers else self.do_show_numbers()
+            number = int(n[1]) if n[1].isdigit() else words.index(n[1].lower()) + 1
+            if number < 100 or number <= len(self.numbers):        # "click 2025" is text on the screen
+                return self.do_pick(number, button, count) if self.numbers else self.do_show_numbers()
         if not hover and re.fullmatch(r"(?i)(?:(?:a|the|my) )?(?:instagram )?(?:chats?|conversations?)", target):
             return self.do_open_row(None)
         if not hover and winio.process_name(hwnd) in winio.BROWSERS:

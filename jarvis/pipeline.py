@@ -6,7 +6,7 @@ import re
 import threading
 import time
 
-from . import config, fallback, router
+from . import config, fallback, router, winio
 from .results import Result
 from .segment import split
 
@@ -30,7 +30,9 @@ STOP_LISTENING = re.compile(r"stop listening|go to sleep|(?:turn off |disable |s
 
 GAMES = {"chess", "2048"}
 ACTION_WORD = re.compile(r"(?i)(?:open|close|click|play|scroll|search|start|set|show|switch|turn|go)\b")
-SCRIPTED = ("routine", "alias")
+SCRIPTED = ("routine", "alias", "routine alias")
+SPOKEN = ("voice", "ambient", "typed")
+REMEMBERS = ("teach_target", "forget_target", "alias", "define_routine", "forget_routine", "forget_layout")
 ALONGSIDE = {"media", "volume", "brightness", "look"}          # these touch neither the screen nor the keyboard
 
 
@@ -88,7 +90,7 @@ class Pipeline:
             if STOP_LISTENING.fullmatch(router.TAIL.sub("", text).lower()):
                 self.halt()
                 return self._enqueue(router.act("hands_free", "Okay", on=False))
-            if getattr(self.executor, "transcript", None) is not None and not self.pending and source not in SCRIPTED:
+            if getattr(self.executor, "transcript", None) is not None and not self.pending and source in SPOKEN:
                 return self._transcribe(clause.strip(), router.TAIL.sub("", text).lower())
             if getattr(self.executor, "dictating", False) and not self.pending:     # dictated words are never commands
                 return self._dictate(clause.strip(), router.TAIL.sub("", text).lower())
@@ -113,12 +115,13 @@ class Pipeline:
                 if not text:
                     return
             if self.pending and time.monotonic() > self.pending[2]:
-                self.pending, self.held = None, None
+                self.pending, self.held, self.backlog = None, None, []
             if self.pending and self._answer(router.TAIL.sub("", text).lower()):
                 return
             said = router.TAIL.sub("", text).lower()
             from .features import picked_number
-            if not self.pending and getattr(self.executor, "numbers", None) and (n := picked_number(said)):
+            if not self.pending and getattr(self.executor, "numbers", None) and (n := picked_number(said)) \
+                    and (n < 100 or n <= len(self.executor.numbers)):
                 self.ui.badges([])
                 return self._enqueue(router.act("pick", f"Clicking {n}", n=n))
             if not self.pending and getattr(self.executor, "awaiting_answer", False):
@@ -132,9 +135,9 @@ class Pipeline:
             if not self.pending and results and (x := re.fullmatch(r"(?:the )?(first|second|third|fourth|fifth|last)(?: one)?", said)):
                 return self._enqueue(router.act("open_result", "Opening", n=router.ORDINALS[x[1]]))
             aliases = config.read_json("aliases.json", {})
-            if said in aliases and source != "alias":
+            if said in aliases and source not in ("alias", "routine alias"):
                 for step in split(aliases[said]):
-                    self.submit(step, "alias")
+                    self.submit(step, "routine alias" if source == "routine" else "alias")
                 return
             if said in ("close panel", "close the panel", "hide panel", "hide the panel"):
                 return self.ui.panel("", [])
@@ -170,8 +173,10 @@ class Pipeline:
                 return
             route = self.router.route(text)
             route.said, route.source = router.tidy(text), source
-            if source == "ambient" and route.action == "teach_target" and "jarvis" not in clause.lower():
-                return          # "this is the ..." in a conversation must not teach anything
+            if source == "ambient" and route.action in REMEMBERS and "jarvis" not in clause.lower():
+                return          # "this is the ..." or "if I say ..." in a conversation must not save anything
+            if source.startswith("routine") and route.action == "run_routine":
+                return
             if source == "ambient" and not self.pending and not ADDRESSED.match(said) \
                     and (route.kind in ("ask", "wait") or route.action in ("plan", "answer_question", "click", "open", "focus", "switch_tab")):
                 log.info("ignored background talk: %s", said)
@@ -289,7 +294,7 @@ class Pipeline:
         with self.lock:
             now = time.monotonic()
             if self.pending and now > self.pending[2]:
-                self.pending, self.held = None, None
+                self.pending, self.held, self.backlog = None, None, []
                 self.ui.status("idle")
             if self.followup and now > self.followup[2]:
                 self.followup = None
@@ -306,22 +311,31 @@ class Pipeline:
     def _dictate(self, text, said):
         """Everything is typed as spoken. Nothing is ever sent from dictation."""
         if said in ("stop dictation", "end dictation", "stop dictating", "dictation off"):
+            self.dictated = []
             return self._enqueue(router.act("dictation", "Dictation", on=False))
         if said in router.STOP:
             self.executor.dictating = False
             return self.halt()
         if said in ("new line", "next line", "new paragraph"):
-            return self._enqueue(router.act("type_text", "Typing", text="\n" * (2 if "paragraph" in said else 1)))
+            breaks = "\n" * (2 if "paragraph" in said else 1)
+            self.dictated.append((winio.foreground(), len(breaks)))
+            return self._enqueue(router.act("type_text", "Typing", text=breaks))
         if re.fullmatch(r"(?:clear|delete|remove|erase|scrap) (?:that|the|the last|last) word", said):
+            self.dictated = []
             return self._enqueue(router.act("press_key", "Removing a word", keys="ctrl+backspace"))
         if re.fullmatch(r"(?:no,? )?(?:actually,? )?scratch that", said) and self.dictated:
-            return self._enqueue(router.act("erase_typed", "Scratching that", count=self.dictated.pop()))
+            window, count = self.dictated.pop()
+            if window != winio.foreground():
+                self.dictated = []
+                return self.ui.status("asking", "The window changed, so I didn't erase anything")
+            return self._enqueue(router.act("erase_typed", "Scratching that", count=count))
         if re.fullmatch(r"(?:no,? )?(?:actually,? )?(?:scrap|delete|clear|erase|remove|undo) that", said):
+            self.dictated = []
             return self._enqueue(router.act("undo", "Removing that"))
         text = punctuate(text)
         if not text.endswith("\n"):
             text += " "
-        self.dictated = self.dictated[-19:] + [len(text)]
+        self.dictated = self.dictated[-19:] + [(winio.foreground(), len(text))]
         self._enqueue(router.act("type_text", "Dictating", text=text))
 
     def _transcribe(self, text, said):
@@ -345,7 +359,7 @@ class Pipeline:
                 self.pending = None
                 self._enqueue(route)
             else:
-                self.pending, self.held = None, None
+                self.pending, self.held, self.backlog = None, None, []
                 self.ui.status("idle")
             self._release()
 
@@ -397,9 +411,13 @@ class Pipeline:
             if getattr(self.executor, name, None):
                 setattr(self.executor, name, value)
         self.ui.badges([])
-        if getattr(self.executor, "transcript", None) is not None:
-            self.executor.do_voice_note(False)          # stopping never throws a note away
+        self.dictated = []
         self.executor.panic()
+        if getattr(self.executor, "transcript", None) is not None:
+            try:
+                self.executor.do_voice_note(False)          # stopping never throws a note away
+            except OSError:
+                log.exception("couldn't save the note; it is still open")
         self.ui.status("idle", "Stopped")
 
     def _work(self):

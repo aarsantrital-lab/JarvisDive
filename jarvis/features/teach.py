@@ -10,8 +10,9 @@ import win32gui
 
 from .. import config, fallback, winio
 from ..bridge import elements
+from ..grounding import risky
 from ..results import Result
-from ..router import act
+from ..router import NO, STOP, YES, act
 from ..segment import split
 
 FILE = "targets.json"
@@ -39,7 +40,7 @@ def match(body):
     def m(pattern):
         return re.fullmatch(pattern, t)
 
-    if x := m(rf"(?:remember (?:that )?)?{THIS} is (?:called |named |the |my )(?:the )?(.+)") or \
+    if x := m(rf"{THIS} is (?:called |named |the |my )(?:the )?(.+)") or \
             m(rf"(?:remember|save|mark|teach) {THIS} (?:as )(?:the )?(.+)") or m(rf"(?:name|call) {THIS} (?:the )?(.+)"):
         name = norm(x[1])
         if name and len(name.split()) <= 5:
@@ -63,7 +64,7 @@ def match(body):
     if m(r"(?:go to|open|click|show)(?: on)?(?: the)? youtube (?:home ?page|home screen|home|logo)"):
         return act("youtube_home", "YouTube home")
     known = targets()
-    if known:
+    if known and t not in STOP | YES | NO:
         said = norm(t)
         if x := re.fullmatch(r"(?:(?:click|tap|press|open|hit|go to|show)(?: on)? )?(.+)", t):
             for name in (said, norm(x[1])):
@@ -104,6 +105,8 @@ class Teach:
     grid_cell = None        # (width, height) of a grid cell while the grid is up
 
     def do_teach_target(self, name):
+        if name in STOP | YES | NO:
+            return Result(False, f"\u201c{name}\u201d already means something to me. Pick another name")
         point = win32api.GetCursorPos()
         hwnd = _window_at(point)
         if not hwnd or winio.is_own(hwnd):
@@ -152,7 +155,8 @@ class Teach:
         elif not element and (abs(rect[2] - rect[0] - rec["w"]) > rec["w"] / 10 or
                               winio.title(hwnd).rsplit(" - ", 1)[-1] != rec["title"].rsplit(" - ", 1)[-1]):
             return None
-        return self._press(hwnd, name, point, name, button, count, confirmed, False, False, "taught")
+        under = winio.name_at(point) or element
+        return self._press(hwnd, name, point, name, button, count, confirmed, False, len(under) <= 40 and risky(under), "taught")
 
     def do_alias_run(self, phrase):
         for step in split(config.read_json("aliases.json", {}).get(phrase, "")):

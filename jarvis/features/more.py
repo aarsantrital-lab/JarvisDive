@@ -35,9 +35,9 @@ def match(body):
     def orig(x, group):
         return body[x.start(group):x.end(group)]
 
-    if x := m(rf"translate (?:this|that|it|the selection|the selected text|selected text|this text)(?: (?:to|into|in) ({LANGUAGES}))?"):
+    if x := m(rf"translate (?:this|that|it|this text)(?: (?:to|into|in) ({LANGUAGES}))?"):
         return act("translate", "Translating", language=x[1] or "english", text="")
-    if x := m(rf"translate (?!(?:my |the )?clipboard|what i copied|(?:this )?(?:to|into) (?:a )?(?:terminal |powershell )?command)(.+?) (?:to|into) ({LANGUAGES})") or \
+    if x := m(rf"translate (?!.*\b(?:selection|selected|highlighted)\b|(?:my |the )?clipboard|what i copied|(?:this )?(?:to|into) (?:a )?(?:terminal |powershell )?command)(.+?) (?:to|into) ({LANGUAGES})") or \
             m(rf"how do (?:you|i) say (.+?) in ({LANGUAGES})"):
         return act("translate", "Translating", language=x[2], text=orig(x, 1))
     if m(r"(?:review|refactor|improve|suggest (?:a )?refactor(?:ing)? (?:for|of))(?: this| the| my)?(?: selected)? code|suggest (?:code )?improvements(?: (?:to|for) this(?: code)?)?"):
@@ -49,7 +49,7 @@ def match(body):
     if m(r"(?:stop|end|finish)(?: the)? (?:voice note|transcribing|taking notes)|save (?:the )?(?:voice note|transcript)"):
         return act("voice_note", "Saving the note", on=False)
     if x := m(r"(?:jump|skip|go|seek) to (?:where|when|the (?:part|bit|moment) (?:where|when|about)) (?:(?:he|she|they|it) (?:says?|said|talks? about|mentions?) )?(.+?)(?: is (?:said|mentioned))?") or \
-            m(r"(?:find|search) (?:the |this )?video for (.+)"):
+            m(r"(?:find|search) (?:the|this) video for (.+)"):
         return act("video_find", "Searching the video", phrase=x[1].strip(" \"'"))
     if x := m(r"(?:extract|export|save|pull)(?: out)?(?: the| all(?: the)?)? (table|data|prices|emails|links|list)(?: (?:from|on|of) (?:this|the) (?:page|screen|window))?"
               r"(?: (?:to|into|as) (?:a )?(?:file|csv|table|spreadsheet))?"):
@@ -58,6 +58,8 @@ def match(body):
     if m(r"(?:read|show|check|summari[sz]e|triage)(?: me)?(?: my| the)?(?: new| recent| latest)? notifications|(?:any )?(?:new )?notifications|what did i miss"):
         return act("notifications", "Checking notifications")
     if x := m(r"drag (?:the )?(.+?) (?:and (?:drop|put)(?: it)? )?(?:to|onto|into|on|in) (?:the )?(.+)"):
+        if re.fullmatch(r"(?:(?:this |that )?window|it|this|that)", x[1]) or re.fullmatch(r"(?:left|right)(?: side| half)?", x[2]):
+            return None             # "drag the window to the left" snaps it
         return act("drag", f"Dragging {x[1]}", source=x[1], target=x[2])
     if x := m(r"(extend|duplicate|mirror)(?: the| my)? (?:display|screen)s?|(?:use )?(second screen|pc screen|laptop screen) only"):
         mode = x[1] or x[2].split()[0]
@@ -174,13 +176,15 @@ class More:
         if on:
             self.transcript = []
             return Result(True, "Taking notes. Say 'stop taking notes' when you're done")
-        lines, self.transcript = self.transcript, None
+        lines = self.transcript
         if lines is None:
             return Result(False, "I wasn't taking notes")
         if not lines:
+            self.transcript = None
             return Result(True, "Nothing was said, so nothing was saved")
         now = dt.datetime.now()
         path = _save("JARVIS notes", f"{now:%Y-%m-%d %H%M%S}.md", f"# Voice note, {now:%d %B %Y %H:%M}\n\n" + "\n".join(lines) + "\n")
+        self.transcript = None
         return self.listing("Voice note", f"Saved {len(lines)} lines to Documents, JARVIS notes", [(path.name, str(path))])
 
     def do_video_find(self, phrase):
@@ -277,7 +281,9 @@ class More:
         self.check()
         if not start or not end:
             return Result(False, f"I can't pin down {source if not start else target}. Say 'show numbers', then 'drag 3 to 12'")
-        if not confirmed and re.search(r"(?i)recycle|trash|\bbin\b|delete|send", target):
+        under = winio.name_at(end) or ""
+        unnamed_number = not under and re.fullmatch(r"(?:number )?\d+", target)
+        if not confirmed and (unnamed_number or re.search(r"(?i)recycle|trash|\bbin\b|delete|send", f"{target} {under[:60]}")):
             yes = act("drag", "Dragging", source=source, target=target, confirmed=True)
             return Result(False, f"Dragging {source} to {target} may delete or send it", [(f"Drag {source[:20]}", yes)], marks=[end])
         if over != hwnd:
