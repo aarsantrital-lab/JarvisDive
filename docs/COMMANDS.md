@@ -112,3 +112,39 @@ Mic, Today, Settings and Type buttons. It stays click-through until it opens.
 - copy everything, duplicate this tab, go to the address bar, find in page, delete the last word
 - reset zoom, open the run dialog, read my screen, what did i do today
 - show the island / restart jarvis
+
+## When nothing matches
+Exact rules, then sound-alike matching ("Did you mean ...?"), then the local clause model, then the planner with the
+screen in view, then numbered choices. Every command that reaches the choices is saved to data\rejected.jsonl.
+- show rejected commands
+- show numbers / show grid, then a number. "zoom 245" splits that grid cell into nine. "double click 245" works too
+- drag 3 to 12 (numbers from either overlay)
+
+## Teach it a spot
+Put the mouse on something and say "this is the upload button" or "remember this as upload spot". Then "click upload spot".
+It checks the app and site first, and falls back to the normal search when they differ.
+- show taught targets / forget the spot called upload spot
+
+## Tools
+- what color is this, then point elsewhere and say "contrast"
+- regex for nepali phone numbers / test it with 9841234567
+- command to kill port 3000 (shown first, runs only if you choose it)
+- watch the jarvis log / watch log server / stop watching the log
+- what's my cpu temperature (warnings for low battery, charger and sustained heat are automatic)
+- set chrome volume to 30 / mute discord / youtube volume to 40 / youtube volume down
+- save this layout as work / restore the work layout / list layouts
+- if i say focus time then open notepad / list my custom commands
+- create a routine called morning: open chrome then open spotify / run my morning routine
+- organize my downloads / sort out the desktop by date (lists first; "undo" puts them back)
+
+## Writing, reading and the screen
+- dictation takes "comma", "question mark", "new line", "scratch that"
+- start a voice note ... stop taking notes (saved in Documents\JARVIS notes; use hands-free for long ones)
+- translate this to nepali / how do you say good morning in japanese
+- review this code (suggestions only)
+- look up the person Alan Turing
+- jump to where they say gradient descent (YouTube videos with captions)
+- extract the table from this page (CSV in Documents\JARVIS exports)
+- read my notifications
+- extend the display / duplicate the screen / second screen only (asks first)
+- list bluetooth devices
