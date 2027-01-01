@@ -34,6 +34,16 @@ SCRIPTED = ("routine", "alias")
 ALONGSIDE = {"media", "volume", "brightness", "look"}          # these touch neither the screen nor the keyboard
 
 
+MARKS = {"comma": ",", "full stop": ".", "question mark": "?", "exclamation mark": "!", "exclamation point": "!", "semicolon": ";"}
+
+
+def punctuate(text):
+    """"hello comma how are you question mark" -> "hello, how are you?". "period" and "colon" are words unless last."""
+    text = re.sub(rf"(?i)[,.]?\s*\b({'|'.join(MARKS)})\b[,.]?", lambda m: MARKS[m[1].lower()], text)
+    text = re.sub(r"(?i)[,.]?\s+\b(period|colon)\b[.]?$", lambda m: "." if m[1].lower() == "period" else ":", text)
+    return re.sub(r"(?i)[,.]?\s*\bnew (line|paragraph)\b[,.]?\s*", lambda m: "\n\n" if m[1].lower() == "paragraph" else "\n", text)
+
+
 class Halted(Exception):
     pass
 
@@ -60,6 +70,7 @@ class Pipeline:
         self.last = None               # the last routed action, for "again"
         self.held = None               # steps waiting behind a question an action asked
         self.backlog = []              # routine steps waiting behind a confirmation
+        self.dictated = []             # lengths of what dictation typed, for "scratch that"
         self.last_clause = time.monotonic()
         self.lock = threading.RLock()
         self.busy, self.running = False, ""
@@ -77,6 +88,8 @@ class Pipeline:
             if STOP_LISTENING.fullmatch(router.TAIL.sub("", text).lower()):
                 self.halt()
                 return self._enqueue(router.act("hands_free", "Okay", on=False))
+            if getattr(self.executor, "transcript", None) is not None and not self.pending and source not in SCRIPTED:
+                return self._transcribe(clause.strip(), router.TAIL.sub("", text).lower())
             if getattr(self.executor, "dictating", False) and not self.pending:     # dictated words are never commands
                 return self._dictate(clause.strip(), router.TAIL.sub("", text).lower())
             if m := router.CORRECTION.match(text):
@@ -258,7 +271,7 @@ class Pipeline:
     @staticmethod
     def _risky(route):
         return bool(route.confirm or route.args.get("confirmed")
-                    or route.action in ("chain", "organize_apply", "shutdown", "restart", "sleep", "empty_bin", "dialog_button", "terminal", "send", "close_hwnd"))
+                    or route.action in ("chain", "organize_apply", "drag", "shutdown", "restart", "sleep", "empty_bin", "dialog_button", "terminal", "send", "close_hwnd"))
 
     def _release(self):
         """Run what was waiting behind an answered question."""
@@ -283,6 +296,10 @@ class Pipeline:
             if now - self.last_clause > 90:
                 if getattr(self.executor, "dictating", False):
                     self.executor.dictating = False
+            if now - self.last_clause > 300 and getattr(self.executor, "transcript", None) is not None:
+                self._enqueue(router.act("voice_note", "Saving the note", on=False))
+                self.last_clause = now
+            if now - self.last_clause > 90:
                 if getattr(self.executor, "awaiting_answer", False):
                     self.executor.quiz = self.executor.card = None
 
@@ -297,9 +314,23 @@ class Pipeline:
             return self._enqueue(router.act("type_text", "Typing", text="\n" * (2 if "paragraph" in said else 1)))
         if re.fullmatch(r"(?:clear|delete|remove|erase|scrap) (?:that|the|the last|last) word", said):
             return self._enqueue(router.act("press_key", "Removing a word", keys="ctrl+backspace"))
+        if re.fullmatch(r"(?:no,? )?(?:actually,? )?scratch that", said) and self.dictated:
+            return self._enqueue(router.act("erase_typed", "Scratching that", count=self.dictated.pop()))
         if re.fullmatch(r"(?:no,? )?(?:actually,? )?(?:scrap|delete|clear|erase|remove|undo) that", said):
             return self._enqueue(router.act("undo", "Removing that"))
-        self._enqueue(router.act("type_text", "Dictating", text=text + " "))
+        text = punctuate(text)
+        if not text.endswith("\n"):
+            text += " "
+        self.dictated = self.dictated[-19:] + [len(text)]
+        self._enqueue(router.act("type_text", "Dictating", text=text))
+
+    def _transcribe(self, text, said):
+        """Every clause goes into the note; only the stop phrases are commands."""
+        if said in router.STOP or re.fullmatch(r"(?:stop|end|finish)(?: the)? (?:voice note|transcribing|taking notes|recording)|"
+                                               r"save (?:the )?(?:voice note|transcript)", said):
+            return self._enqueue(router.act("voice_note", "Saving the note", on=False))
+        self.executor.transcript.append(text)
+        self.ui.status("acting", "Noting", text[:60])
 
     def choose(self, index):
         """Tap on an option in the notch."""
@@ -366,6 +397,8 @@ class Pipeline:
             if getattr(self.executor, name, None):
                 setattr(self.executor, name, value)
         self.ui.badges([])
+        if getattr(self.executor, "transcript", None) is not None:
+            self.executor.do_voice_note(False)          # stopping never throws a note away
         self.executor.panic()
         self.ui.status("idle", "Stopped")
 

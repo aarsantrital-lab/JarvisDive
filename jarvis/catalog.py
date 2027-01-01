@@ -34,6 +34,11 @@ CATALOG = {
     "save_layout": ("save where the windows are, by name", {"name": "str"}),
     "restore_layout": ("put windows back in a saved layout", {"name": "str"}),
     "organize_plan": ("propose tidying a folder; moves nothing until confirmed", {"where": ["downloads", "desktop", "documents", "pictures"], "by": ["type", "date", None]}),
+    "translate": ("translate the selected text, or the given text", {"language": "str", "text": "str?"}),
+    "video_find": ("jump to where a phrase is said in the open YouTube video", {"phrase": "str"}),
+    "extract": ("save a table or data from the page to a CSV file", {"what": "str?"}),
+    "notifications": ("summarize recent Windows notifications", {}),
+    "drag": ("drag one thing on screen onto another", {"source": "str", "target": "str"}),
     "show_numbers": ("number everything clickable so the user can pick", {"rows": "bool?"}),
     # apps, web, windows
     "open": ("open an app or a known website by name", {"name": "str"}),

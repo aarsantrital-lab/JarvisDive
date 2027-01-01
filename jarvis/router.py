@@ -323,8 +323,8 @@ class Router:
         return [clause]
 
     def rules(self, text, body):
-        from .features import care, teach
-        return teach.match(body) or care.match(body) or self.games.match(body) or self.commands.match(body) or self.features.match(body) or exact(text)
+        from .features import care, more, teach
+        return teach.match(body) or care.match(body) or more.match(body) or self.games.match(body) or self.commands.match(body) or self.features.match(body) or exact(text)
 
     def phrases(self):
         """The user's own command names, which sound-alike matching should know about."""

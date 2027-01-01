@@ -16,7 +16,8 @@ from .learn import Learn
 from .look import Look
 from . import clock, look, tools
 from .mail import Mail
-from . import care, files, gadgets, handy, memory
+from .more import More
+from . import care, files, gadgets, handy, memory, more
 from .organize import Organize
 from .pick import LIST_WORDS, NUMBERS, Pick
 from .study import Study
@@ -24,7 +25,7 @@ from .teach import Teach
 from .web import Web
 
 
-class Features(clock.Clock, tools.Tools, Look, Browse, Daily, Web, Mail, Desktop, Extras, Pick, Study, Apps, Draw, Learn, Organize, memory.Memory, handy.Handy, Teach, Gadgets, Care, Files):
+class Features(clock.Clock, tools.Tools, Look, Browse, Daily, Web, Mail, Desktop, Extras, Pick, Study, Apps, Draw, Learn, Organize, memory.Memory, handy.Handy, Teach, Gadgets, Care, Files, More):
     dictating = False
     recent = ()         # last clauses that ran, for "save that as a routine"
 
