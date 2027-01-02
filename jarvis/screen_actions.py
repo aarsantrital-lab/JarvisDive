@@ -177,6 +177,10 @@ class ScreenActions:
 
     # plans
     def do_plan(self, goal, steps=None, replans=0):
+        if steps is None and not replans and self.has_brain():         # a brain is set in .env: see, think, act
+            self.goal = goal
+            if (result := self.do_agent(goal)) is not None:
+                return result
         if not self.planner or not self.planner.chain.items:
             return Result(False, "I didn't get that, and no planner key is set")
         self.goal, last = goal, ""

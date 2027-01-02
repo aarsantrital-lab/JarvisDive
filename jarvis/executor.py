@@ -12,6 +12,7 @@ import win32con
 import win32gui
 
 from . import config, winio
+from .agent import Planner as AgentPlanner
 from .bridge import elements
 from .features import Features
 from .games import Games
@@ -41,7 +42,7 @@ def best_match(spoken, names):
     return [low[m] for m in difflib.get_close_matches(s, low, n=3, cutoff=0.8)]
 
 
-class Executor(ScreenActions, Features, Games):
+class Executor(ScreenActions, Features, Games, AgentPlanner):
     ui_status = staticmethod(lambda label, detail="": None)
     planning = False
 

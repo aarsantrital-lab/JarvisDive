@@ -276,7 +276,7 @@ class Pipeline:
     @staticmethod
     def _risky(route):
         return bool(route.confirm or route.args.get("confirmed")
-                    or route.action in ("chain", "organize_apply", "drag", "shutdown", "restart", "sleep", "empty_bin", "dialog_button", "terminal", "send", "close_hwnd"))
+                    or route.action in ("chain", "organize_apply", "drag", "agent_resume", "shutdown", "restart", "sleep", "empty_bin", "dialog_button", "terminal", "send", "close_hwnd"))
 
     def _release(self):
         """Run what was waiting behind an answered question."""

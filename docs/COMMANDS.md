@@ -148,3 +148,8 @@ It checks the app and site first, and falls back to the normal search when they 
 - read my notifications
 - extend the display / duplicate the screen / second screen only (asks first)
 - list bluetooth devices
+
+## The planner loop
+With a brain set in .env, a request no phrase matches is done step by step: it reads the window, acts, checks the
+result and reports. It asks in the notch before sending, deleting, submitting, paying or shutting down. Moving the
+mouse pauses it, and Esc pressed twice stops it.

@@ -139,7 +139,7 @@ def run():
     executor.bridge = ScreenBridge(Chain("ocr"), vision)
     executor.planner = Planner(Chain("planner"), settings.get("sites", {}))
     executor.planner.check = executor.check
-    router = Router(lambda text: intent.call("classify", text), settings["thresholds"], lambda: bool(executor.planner.chain.items),
+    router = Router(lambda text: intent.call("classify", text), settings["thresholds"], lambda: bool(executor.planner.chain.items) or executor.has_brain(),
                     lambda: [*settings.get("sites", {}), *settings.get("apps", {}), *(executor._apps or {})])
     pipeline = Pipeline(router, executor, ui, halt)
     notch.card.chosen.connect(pipeline.choose)

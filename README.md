@@ -240,6 +240,12 @@ Pull requests are welcome. Fork, make a branch and run:
   </picture>
 </a>
 
+## Credits
+
+The planner loop, the elements-first screen reading and the safety review are adapted from
+[Skyhop](https://github.com/techjarves/skyhop), a fork of [OpenSky](https://github.com/Abhishek764/opensky) by
+Abhishek and contributors, both MIT licensed. See [NOTICE](NOTICE).
+
 ## License and credits
 
 [MIT](LICENSE). Built on [openWakeWord](https://github.com/dscripka/openWakeWord), [Vosk](https://alphacephei.com/vosk/), [Deepgram](https://deepgram.com), [RapidOCR](https://github.com/RapidAI/RapidOCR), [Stockfish](https://stockfishchess.org) and [PySide6](https://doc.qt.io/qtforpython-6/). The settings design is inspired by PetalPilot.
