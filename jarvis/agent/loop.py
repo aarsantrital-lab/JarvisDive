@@ -15,6 +15,7 @@ HAND_OVER = 6           # turns the quick brain gets; a longer task was not a sm
 TRIES = 2               # the same step on the same screen runs this often
 STUCK_AFTER = 3
 KEEP = 2                # newest screens kept in the conversation
+SELECTION = re.compile(r"(?i)\b(?:this|that|it|selected|selection|highlighted)\b")
 VISUAL = re.compile(r"(?i)\b(?:looks?|image|picture|photo|screenshot|colou?rs?|draw|chart|graph|design|video)\b")
 TROUBLE = re.compile(r"(?i)\b(?:errors?|fail(?:ed|ure)|couldn.?t|could not|can.?t|cannot|unable|invalid|incorrect|denied|not found|"
                      r"try again|required|expired|already (?:exists|in use)|are you sure|do you want|warning|unsaved)\b")
@@ -62,6 +63,7 @@ class Agent:
         self.goal, self.messages, self.page, self.shot = "", [], None, ""
         self.tried, self.refused, self.turns, self.mark = {}, 0, 0, None
         self.pending = None             # (call id, tool, args, target name) waiting for your yes
+        self.typed, self.details = "", []      # the last words typed; what the yes is about, in full
 
     # -- what the model sees ------------------------------------------------
 
@@ -73,7 +75,7 @@ class Agent:
                 reason = "the list says too little"
             elif previous == self.page.signature():
                 reason = "nothing changed in the list"
-        parts = [{"type": "text", "text": f"{SCREEN}\n{self.page.listing()}"}]
+        parts = [{"type": "text", "text": f"{SCREEN}\n{self.page.listing(bool(SELECTION.search(self.goal)))}"}]
         if reason and (url := self._picture()):
             log.info("sending a picture: %s", reason)
             parts.append({"type": "image_url", "image_url": {"url": url}})
@@ -107,6 +109,7 @@ class Agent:
     def run(self, goal):
         """("done" | "failed", message) or ("review", description)."""
         self.goal, self.tried, self.refused, self.turns, self.pending, self.page = goal, {}, 0, 0, None, None
+        self.typed = ""
         self.messages = [{"role": "system", "content": SYSTEM}]
         self.mark = self.desk.cursor()
         self._say(f"Task: {goal}", "the task may be about how it looks" if VISUAL.search(goal) else "")
@@ -192,8 +195,12 @@ class Agent:
                     self._answer(call["id"], f"Not run: you did this {TRIES} times and the screen stayed the same. Try another way.")
                     continue
                 target = self._target(tool, args, current)
-                if why := guard.review(tool, args, target, current, self.goal, self.hosts):
+                if why := guard.review(tool, args, target, current, self.goal, self.hosts, self.typed):
                     self.pending = (call["id"], tool, args, _where(target, current))
+                    self.details = [f"{describe(tool, args, target)}", f"In: {current.app}, {current.title}",
+                                    f"Box: {target or current.focused or 'unknown'}"]
+                    if words := args.get("text") or self.typed:
+                        self.details.append(f"Text: {words}")
                     for later in calls[index + 1:]:
                         self._answer(later["id"], "Not run: waiting for the user's review. Call it again if still wanted.")
                     return "review", f"{describe(tool, args, target)}. {why}"
@@ -282,8 +289,9 @@ class Agent:
             return control.name
         if tool == "click" and "x" in args and "y" in args:
             point = self.desk.scale(args["x"], args["y"])
-            found = page.at(point)
-            return found.name if found else self.desk.name_at(point)
+            under, near = self.desk.name_at(point), page.at(point)
+            names = [n for n in (under, near.name if near else "") if n]
+            return next((n for n in names if guard.risky(n)), names[0] if names else "")     # judge the riskier one
         return str(args.get("name") or args.get("field") or "")
 
     def _do(self, tool, args, page, approved=None):
@@ -314,6 +322,7 @@ class Agent:
                 if self.desk.secret_focus():
                     return False, "That is a password field. The user has to type it."
                 ok, text = self.desk.type(str(args.get("text", "")))
+                self.typed = str(args.get("text", "")) if ok else ""
                 if ok and args.get("enter"):
                     ok, text = self.desk.press("enter")
             elif tool == "press_keys":

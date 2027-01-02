@@ -1,6 +1,7 @@
 """What needs your yes before it runs, and stopping with Esc pressed twice.
 
 The safety rules are adapted from Skyhop (safety.py, monitor.py), MIT, see NOTICE."""
+import os
 import re
 import threading
 import time
@@ -11,7 +12,7 @@ RISKY = re.compile(r"(?i)\b(?:send|delete|remove|erase|discard|pay|buy|purchase|
                    r"(?:move to|empty) (?:the )?(?:trash|(?:recycle )?bin))\b")
 AGREES = re.compile(r"(?i)\W*(?:ok(?:ay)?|yes|continue|confirm|allow|always allow|agree|i agree|accept(?: all)?|proceed|apply|"
                     r"finish|done|replace|overwrite|grant|install|update)\W*")
-WARNS = re.compile(r"(?i)\b(?:delet\w+|remov\w+|eras\w+|discard|unsaved|permanent\w*|overwrit\w+|already exists|uninstall\w*|"
+WARNS = re.compile(r"(?i)\b(?:replace\w*|delet\w+|remov\w+|eras\w+|discard|unsaved|permanent\w*|overwrit\w+|already exists|uninstall\w*|"
                    r"cannot be undone|payment|purchase|charged?|subscri\w+|shut down|restart|log out|sign out|send(?:ing)?)\b")
 SEARCHES = re.compile(r"(?i)search|\bfind\b|address|\burl\b|location|filter|go to|query|omnibox")
 CHATS = {"whatsapp.exe", "discord.exe", "telegram.exe", "slack.exe", "teams.exe", "ms-teams.exe", "messenger.exe", "signal.exe"}
@@ -27,13 +28,40 @@ def risky(name):
     return bool(name) and len(name) <= 60 and bool(RISKY.search(name))
 
 
-def review(tool, args, target="", page=None, goal="", hosts=()):
-    """Why this call needs your yes, or "" when it may just run. `target` is the name of what it acts on."""
+MAILS = re.compile(r"(?i)\b(?:gmail|outlook|inbox)\b|mail\.")
+MESSAGE_FIELD = re.compile(r"(?i)\b(?:message|reply|comment|chat|compose|post|prompt)")
+ADDRESS = re.compile(r"(?i)address|\burl\b|omnibox")
+BROWSERS = {"chrome.exe", "msedge.exe", "brave.exe", "firefox.exe"}
+WINDOWS_KEYS = {"d", "e", "left", "right", "up", "down"}        # win + these only move windows about
+
+
+def visits(value, goal, hosts):
+    """Why going to this address needs a yes: a page must not be able to send your data somewhere you never named."""
+    url = value if "://" in value else "https://" + value
+    host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+    said = goal.lower()
+    named = host in hosts or re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-]|\.\w)", said) or \
+        re.fullmatch(r"[\w-]+\.(?:com|org|net|io|com\.np|edu\.np|np)", host) and re.search(rf"\b{re.escape(host.split('.')[0])}\b", said)
+    return "" if named and "?" not in url else f"This visits {host}, which you didn't name"
+
+
+def review(tool, args, target="", page=None, goal="", hosts=(), typed=""):
+    """Why this call needs your yes, or "" when it may just run. `target` is the name of what it acts on,
+    `typed` is what the planner typed last."""
     if args.get("sensitive") is True:
         return "The planner marked this as hard to undo"
     app = (page.app if page else "").lower()
     focused = page.focused if page else ""
-    text = " ".join(page.texts) if page else ""
+    kind, _, held = focused.partition(": ") if ": " in focused else ("", "", focused)
+    writing = kind in ("edit", "document", "combobox") or not kind and bool(focused)
+    text = " ".join([page.title, *page.texts, *(c.name for c in page.controls if c.role == "seen text")]) if page else ""
+    where = f"{page.title} {page.url}" if page else ""
+    terminal = app in TERMINALS or bool(re.search(r"(?i)\bterminal\b", focused))
+    run_box = bool(page) and page.title.strip() == "Run"
+    keys = set(str(args.get("keys", "")).lower().replace(" ", "").split("+")) - {""} if tool == "press_keys" else set()
+    enter = "enter" in keys or tool == "type_text" and bool(args.get("enter"))
+    if run_box and (tool == "click" or enter):
+        return "This runs a program"
     if tool == "click":
         if risky(target):
             return "This may send, delete, pay or shut something down"
@@ -45,40 +73,49 @@ def review(tool, args, target="", page=None, goal="", hosts=()):
             return "I can't tell what is under that point"
         return ""
     if tool == "press_keys":
-        keys = set(str(args.get("keys", "")).lower().replace(" ", "").split("+"))
         if any(combo <= keys for combo in RISKY_KEYS):
             return "This closes or deletes"
-        if "delete" in keys and app == "explorer.exe":
-            return "This deletes the selected files"
-        if keys & {"enter", "space"}:
-            if risky(focused) or AGREES.fullmatch(focused or "") and WARNS.search(text):
+        if "win" in keys and keys - {"win"} - WINDOWS_KEYS:
+            return "This opens Windows tools"
+        if "delete" in keys and (not writing or app == "explorer.exe"):
+            return "This deletes what is selected"
+        if keys >= {"ctrl", "d"} and app not in BROWSERS or "alt" in keys and any(len(k) == 1 for k in keys):
+            return "This shortcut may delete or send"
+        if keys & {"enter", "space"} and not writing:
+            if risky(held) or AGREES.fullmatch(held or "") and WARNS.search(text):
                 return "This presses the selected button"
-            if "enter" in keys and "shift" not in keys:
-                return _enter(app, focused, "ctrl" in keys)
-        return ""
+        if not writing and len(keys) == 1 and len(next(iter(keys))) == 1 and MAILS.search(where):
+            return "Single keys are mail shortcuts here"
+        return _enter(app, focused, "ctrl" in keys, typed, goal, hosts, terminal) if "enter" in keys and "shift" not in keys else ""
     if tool == "type_text":
-        typed = str(args.get("text", ""))
-        if app in TERMINALS and (args.get("enter") or "\n" in typed):
-            return "This runs a command"
-        return _enter(app, str(args.get("field") or target or focused), False) if args.get("enter") else ""
+        words = str(args.get("text", ""))
+        if terminal or re.search(r"(?i)\bterminal\b", target or ""):
+            return "This runs a command" if args.get("enter") or "\n" in words else ""
+        field = target or str(args.get("field") or "") or focused
+        if not writing and not target and MAILS.search(where):
+            return "Typing here would act as mail shortcuts"
+        return _enter(app, field, False, words, goal, hosts, False) if args.get("enter") else ""
     if tool == "open":
         value = str(args.get("target", "")).strip()
         if re.match(r"(?i)[a-z][a-z0-9+.-]+:(?!//)|[a-z]:\\|\\\\|(?!https?:)[a-z]+://", value):
             return "This opens a file or a program link"
         if re.match(r"(?i)(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[/?#:]|$)", value):
-            url = value if "://" in value else "https://" + value
-            host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
-            # a page must not be able to send the browser, with your data in the address, somewhere you never named
-            if "?" in url or host not in hosts and host.split(".")[0] not in goal.lower():
-                return f"This visits {host}, which you didn't name"
+            return visits(value, goal, hosts)
     return ""
 
 
-def _enter(app, field, with_ctrl):
-    if app in TERMINALS:
+def _enter(app, field, with_ctrl, typed, goal, hosts, terminal):
+    if terminal:
         return "This runs a command"
-    if with_ctrl:
+    if with_ctrl or app in CHATS or MESSAGE_FIELD.search(field or ""):
         return "This may send what was typed"
+    if ADDRESS.search(field or ""):
+        value = typed.strip()
+        if app == "explorer.exe":
+            return "" if os.path.isdir(value) else "This may run a program"
+        if re.match(r"(?i)(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[/?#:]|$)", value) and " " not in value:
+            return visits(value, goal, hosts)
+        return "This opens a file or a program link" if re.match(r"(?i)[a-z][a-z0-9+.-]+:|[a-z]:\\", value) else ""
     if SEARCHES.search(field or "") or app in EDITORS:
         return ""
     return "This may send or submit"

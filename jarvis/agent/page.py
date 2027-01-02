@@ -8,6 +8,12 @@ from ..bridge import CLICKABLE, OTP_CONTEXT, clean
 ENOUGH = 5          # fewer controls than this and the list says too little
 LIMIT = 120
 TYPED = {"edit", "combobox", "document"}
+TOKEN = re.compile(r"eyJ[\w-]{8,}\.[\w-]+\.[\w-]+|\b(?:gh[pousr]|github_pat|xox[abp])_?[\w-]{16,}")
+LABELLED = re.compile(r"(?i)\b(pass(?:word|wd|code)?|api[_ -]?key|client secret|secret|access token|token)\s*[:=]\s*\S+")
+
+
+def scrub(text, otp=False):
+    return LABELLED.sub(r"\1: [redacted]", TOKEN.sub("[redacted]", clean(text, otp)))
 
 
 @dataclass
@@ -36,11 +42,11 @@ class Page:
     def enough(self):
         return len(self.controls) >= ENOUGH
 
-    def listing(self):
+    def listing(self, with_selection=True):
         head = f"App: {self.app}\nWindow: {self.title}" + (f"\nAddress: {self.url}" if self.url else "")
         if self.focused:
             head += f"\nKeyboard is in: {self.focused}"
-        if self.selection:
+        if self.selection and with_selection:
             head += f"\nSelected text: {self.selection[:500]}"
         rows = [f"{i}. {c.role} \"{c.name}\"" for i, c in enumerate(self.controls, 1)]
         return "\n".join([head, "Controls (number, kind, name):", *rows, *(["Text:"] + [f"- {t}" for t in self.texts] if self.texts else [])])
@@ -65,24 +71,24 @@ def _plain(name):
 
 def build(elements, app="", title="", url="", focused="", selection="", ocr=()):
     """A Page from UIA elements (and OCR text where UIA is thin). Passwords, keys and one-time codes never get in."""
-    otp = any(OTP_CONTEXT.search(e.name) for e in elements) or any(OTP_CONTEXT.search(t) for t, _ in ocr)
+    otp = any(OTP_CONTEXT.search(t) for t in [title, selection, focused, *(e.name for e in elements), *(t for t, _ in ocr)])
     controls, texts, seen = [], [], set()
     for e in sorted(elements, key=lambda e: (e.center[1] // 24, e.center[0])):
         if e.password or not e.name:
             continue
-        name = " ".join(clean(e.name, otp).split())[:60]
+        name = " ".join(scrub(e.name, otp).split())[:60]
         if e.role in CLICKABLE and len(controls) < LIMIT:
             controls.append(Control(name, e.role, e.center))
         elif e.role == "text" and name not in seen and len(texts) < 60:
             texts.append(name)
             seen.add(name)
     for text, (x, y, w, h) in ocr:
-        name = " ".join(clean(text, otp).split())[:60]
+        name = " ".join(scrub(text, otp).split())[:60]
         if name and name not in seen and len(controls) < LIMIT:
             controls.append(Control(name, "seen text", (x + w // 2, y + h // 2)))
             seen.add(name)
-    return Page(app=app, title=clean(title, otp), url=clean(url.split("?")[0], otp), controls=controls, texts=texts,
-                focused=clean(focused, otp)[:60], selection=clean(selection, otp)[:1000])
+    return Page(app=app, title=scrub(title, otp), url=scrub(url.split("?")[0].split("#")[0], otp), controls=controls, texts=texts,
+                focused=scrub(focused, otp)[:60], selection=scrub(selection, otp)[:1000])
 
 
 def fingerprint(image):

@@ -23,6 +23,7 @@ class Desk:
 
     def __init__(self, executor):
         self.x, self.rect, self.esc = executor, (0, 0, 1, 1), None
+        self.shot_rect = None           # what the last picture showed
 
     def check(self):
         self.x.check()
@@ -70,12 +71,12 @@ class Desk:
         if not hwnd or not self.x.bridge:
             raise RuntimeError("there is no window to look at")
         image, rect = self.x.bridge.safe_image(hwnd)            # passwords, keys and codes painted over
-        self.rect = (rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3])
+        self.shot_rect = (rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3])
         return winio.data_url(image), page.fingerprint(image)
 
     def scale(self, x, y):
         """0..1000 of the window to screen pixels, never outside it."""
-        left, top, right, bottom = self.rect
+        left, top, right, bottom = self.shot_rect or self.rect
         fx, fy = (max(0, min(1000, float(v))) / 1000 for v in (x, y))
         return int(left + fx * (right - left - 1)), int(top + fy * (bottom - top - 1))
 
@@ -173,6 +174,7 @@ class Planner:
             self.planning = was
         if kind == "review":
             yes = act("agent_resume", "Doing it", confirmed=True)
-            return Result(False, f"{message}. Choose 1 to do it", [("Do it", yes)])
+            return Result(False, f"{message}. Choose 1 to do it", [("Do it", yes)],
+                          panel=("Check before saying yes", [html.escape(line) for line in self.agent.details]))
         panel = ("Answer", [html.escape(message)]) if len(message) > 90 else None
         return Result(kind == "done", message[:200], panel=panel)
